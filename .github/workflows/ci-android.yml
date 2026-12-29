@@ -1,0 +1,95 @@
+name: CI - Rust Core & Android Debug
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'meta/**'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  line-cap-and-rust:
+    name: Line-Cap & Rust Core Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Source Line Caps (<= 350 lines)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node scripts/check-lines.mjs
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/aero-gallery-core
+
+      - name: Format, Clippy & Unit Tests
+        if: hashFiles('rust/aero-gallery-core/Cargo.toml') != ''
+        working-directory: rust/aero-gallery-core
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test --all-targets
+
+  android-debug-build:
+    name: Android Debug APK (arm64-v8a)
+    needs: line-cap-and-rust
+    runs-on: ubuntu-latest
+    if: hashFiles('android/gradlew') != ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Rust Android Target (arm64-v8a)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Build Rust Core (.so) for arm64-v8a
+        if: hashFiles('rust/aero-gallery-core/Cargo.toml') != ''
+        working-directory: rust/aero-gallery-core
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          cargo ndk -t arm64-v8a -o ../../android/app/src/main/jniLibs build --release
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Run Android Lint & Assemble Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew lintDebug assembleDebug --no-daemon
+
+      - name: Upload Debug APK Artifact (3-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: aero-gallery-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 3

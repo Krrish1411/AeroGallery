@@ -1,0 +1,33 @@
+name: Cleanup Old Workflow Runs (Keep Latest 10)
+
+on:
+  schedule:
+    - cron: '30 18 * * *'   # Daily at 00:00 IST
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  prune-runs:
+    name: Keep Strictly Latest 10 Runs Overall & Per Workflow
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prune Workflow Runs Beyond Latest 10
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Keep strictly the 10 most recent completed workflow runs across the entire repo
+          RUN_IDS=$(gh api "repos/${REPO}/actions/runs?per_page=100"             --jq '.workflow_runs | map(select(.status == "completed")) | sort_by(.created_at) | reverse | .[10:] | .[].id')
+
+          if [ -z "$RUN_IDS" ]; then
+            echo "Repo already has <= 10 completed workflow runs. Nothing to prune."
+            exit 0
+          fi
+
+          for ID in $RUN_IDS; do
+            echo "Deleting old workflow run ID: $ID"
+            gh api -X DELETE "repos/${REPO}/actions/runs/${ID}" || true
+          done
+          echo "Cleanup complete — repo workflow history capped at 10 runs."

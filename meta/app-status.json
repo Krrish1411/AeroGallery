@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "latestVersionName": "1.0.0",
+  "latestVersionCode": 10000,
+  "releaseDate": "2027-01-15",
+  "downloadUrl": "https://github.com/krrish1411/AeroGallery/releases/latest",
+  "changelog": [
+    "Initial Aero Gallery release \u2014 100% offline, lightweight, zero-bloat Android gallery.",
+    "Native lossless JPEG XL (.jxl) viewing, compression, and Smart JPG/JXL sharing.",
+    "Aero Way Pro GPU Shader Photo Editor with 100+ cinematic Micro-LUTs.",
+    "VLC-grade Media3 + stripped FFmpeg video player with Controls Lock & Precision Cut.",
+    "XChaCha20-Poly1305 Encrypted Vault with 12-chunk RAM ring buffer & strict BIOMETRIC_STRONG lock."
+  ],
+  "notice": {
+    "id": "welcome-v1",
+    "active": false,
+    "severity": "info",
+    "title": "Welcome to Aero Gallery",
+    "message": "100% local, zero trackers. Remember to save your Vault Offline Recovery Key safely.",
+    "actionLabel": "View Release Notes",
+    "actionUrl": "https://github.com/krrish1411/AeroGallery/releases/latest"
+  },
+  "optionalAddons": {
+    "peoplePack": {
+      "version": "1.0.0",
+      "sizeBytes": 6400000,
+      "sha256": "REPLACE_WITH_PUBLISHED_MODEL_SHA256",
+      "downloadUrl": "https://github.com/krrish1411/AeroGallery/releases/download/models-v1/aero-people-pack-v1.bin"
+    }
+  }
+}

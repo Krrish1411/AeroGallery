@@ -1,0 +1,41 @@
+# AI Prompts & Local Scratch (NEVER bundle into repo releases or APKs)
+prompts/
+.ai-scratch/
+*.local.md
+
+# Android / Gradle
+.gradle/
+build/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing Secrets (NEVER COMMIT)
+*.jks
+*.keystore
+keystore.properties
+release-keystore.b64
+*.pem
+*.p12
+
+# Rust / Cargo
+rust/target/
+**/target/
+**/*.rs.bk
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/settings.json
+
+# Generated Artifacts
+*.apk
+*.aab
+*.zip

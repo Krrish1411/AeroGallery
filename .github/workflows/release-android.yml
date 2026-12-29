@@ -1,0 +1,106 @@
+name: Release - Signed Stripped Full APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g., v1.0.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Signed arm64-v8a APK & Publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Signing Secrets Present
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Missing Android signing secrets! Follow docs/ANDROID_SIGNING_SETUP.md first."
+            exit 1
+          fi
+
+      - name: Setup Node & Verify Line Caps
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node scripts/check-lines.mjs
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Rust Android Target (arm64-v8a)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Build Rust Core Release (.so)
+        working-directory: rust/aero-gallery-core
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          cargo test --all-targets
+          cargo ndk -t arm64-v8a -o ../../android/app/src/main/jniLibs build --release
+
+      - name: Decode Release Keystore (Ephemeral)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KS_B64" | base64 --decode > "${{ runner.temp }}/aero-release.jks"
+
+      - name: Setup Gradle & Build Signed Release APK
+        uses: gradle/actions/setup-gradle@v4
+      - name: Assemble Release APK
+        working-directory: android
+        env:
+          AERO_KEYSTORE_PATH: ${{ runner.temp }}/aero-release.jks
+          AERO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          AERO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          AERO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Prepare Release Assets & SHA-256 Checksums
+        id: assets
+        run: |
+          VERSION="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
+          mkdir -p release-out
+          APK_SRC=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          APK_DEST="release-out/AeroGallery-${VERSION}-arm64-v8a-signed.apk"
+          cp "$APK_SRC" "$APK_DEST"
+          (cd release-out && sha256sum *.apk > SHA256SUMS.txt)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          ls -lh release-out/
+
+      - name: Wipe Ephemeral Keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/aero-release.jks"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.assets.outputs.version }}
+          name: Aero Gallery ${{ steps.assets.outputs.version }}
+          generate_release_notes: true
+          files: |
+            release-out/*.apk
+            release-out/SHA256SUMS.txt

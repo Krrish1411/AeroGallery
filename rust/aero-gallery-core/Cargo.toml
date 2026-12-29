@@ -1,0 +1,38 @@
+[package]
+name = "aero-gallery-core"
+version = "1.0.0"
+edition = "2021"
+description = "OS-agnostic Rust core engine for Aero Gallery (JXL, XChaCha20 Vault, EXIF, Hashing, DBSCAN)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "aero_gallery_core"
+
+[dependencies]
+# FFI Bridge
+uniffi = { version = "0.28", features = ["cli"] }
+
+# Vault Cryptography & Memory Hygiene
+chacha20poly1305 = "0.10"
+argon2 = "0.5"
+rand_core = { version = "0.6", features = ["getrandom"] }
+zeroize = { version = "1.8", features = ["derive"] }
+sha2 = "0.10"
+hex = "0.4"
+
+# Error Handling & Serialization
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Image / EXIF / Hashing (Phase 1+ wired incrementally)
+kamadak-exif = "0.5"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+jxl-oxide = "0.10"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
