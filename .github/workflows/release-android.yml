@@ -49,8 +49,14 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      - name: Rust Cache (Release)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/aero-gallery-core
+          key: release-arm64
+
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
+        run: cargo install cargo-ndk --locked
 
       - name: Build Rust Core Release (.so)
         working-directory: rust/aero-gallery-core

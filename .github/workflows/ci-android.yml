@@ -64,8 +64,14 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      - name: Rust Cache (Android Target)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/aero-gallery-core
+          key: android-arm64
+
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
+        run: cargo install cargo-ndk --locked
 
       - name: Build Rust Core (.so) for arm64-v8a
         if: hashFiles('rust/aero-gallery-core/Cargo.toml') != ''
