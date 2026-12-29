@@ -55,13 +55,13 @@ private data class ToolTile(
 
 private val toolTiles = listOf(
     ToolTile("bin", "Recycle Bin", "Restore deleted media", Icons.Outlined.DeleteOutline, null),
+    ToolTile("link", "Link Viewer", "Zero-trace stream", Icons.Outlined.Link, null),
+    ToolTile("studio", "Pro Editor", "GPU shader & LUTs", Icons.Outlined.AutoAwesome, null),
     ToolTile("heavy", "Heavy Media", "Find largest files", Icons.Outlined.Storage, "Phase 3"),
     ToolTile("duplicates", "Duplicate Finder", "SHA-256 & dHash", Icons.Outlined.FilterNone, "Phase 3"),
     ToolTile("swipe", "Smart Swipe", "Isolated cleanup", Icons.Outlined.CleaningServices, "Phase 3"),
     ToolTile("jxl", "Batch JXL", "Lossless compression", Icons.Outlined.Compress, "Phase 3"),
     ToolTile("date", "EXIF Date Fix", "Repair timestamps", Icons.Outlined.EditCalendar, "Phase 3"),
-    ToolTile("link", "Link Viewer", "Zero-trace stream", Icons.Outlined.Link, "Phase 2"),
-    ToolTile("studio", "Pro Editor", "GPU shader & LUTs", Icons.Outlined.AutoAwesome, "Phase 2"),
 )
 
 @Composable
@@ -70,6 +70,7 @@ fun ToolsScreen(
     cacheCapMb: Int,
     onPurgeCache: () -> Unit,
     onOpenRecycleBin: () -> Unit,
+    onOpenLinkViewer: () -> Unit,
     onToolPlaceholder: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -155,7 +156,11 @@ fun ToolsScreen(
                     .background(colors.bgSurface)
                     .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
                     .clickable {
-                        if (tile.id == "bin") onOpenRecycleBin() else onToolPlaceholder(tile.title)
+                        when (tile.id) {
+                            "bin" -> onOpenRecycleBin()
+                            "link" -> onOpenLinkViewer()
+                            else -> onToolPlaceholder(tile.title)
+                        }
                     }
                     .padding(14.dp),
             ) {

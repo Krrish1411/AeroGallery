@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.krrish1411.aerogallery"
         minSdk = 30
         targetSdk = 35
-        versionCode = 10001
-        versionName = "1.0.0-alpha.1"
+        versionCode = 10002
+        versionName = "1.0.0-alpha.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
