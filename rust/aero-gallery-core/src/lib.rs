@@ -1,8 +1,15 @@
-//! Aero Gallery Rust Core — Phase 0 Skeleton
-//! Modules will be populated incrementally across Phases 1–4.
+//! Aero Gallery Rust Core — Phase 1 Engine
+//! Exposes OS-agnostic JXL, EXIF, and Hashing/Histogram helpers via UniFFI.
 
-pub fn core_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+pub mod exif;
+pub mod hash;
+pub mod jxl;
+
+uniffi::setup_scaffolding!();
+
+#[uniffi::export]
+pub fn core_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
 }
 
 #[cfg(test)]

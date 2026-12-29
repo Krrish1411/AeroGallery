@@ -1,0 +1,296 @@
+package io.github.krrish1411.aerogallery.ui.photos
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.krrish1411.aerogallery.data.MediaFilter
+import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.ui.theme.Aero
+import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
+import io.github.krrish1411.aerogallery.ui.theme.tnum
+import kotlinx.coroutines.launch
+
+@Composable
+fun PhotosScreen(
+    media: List<MediaItem>,
+    gridColumns: Int,
+    showJxlBadge: Boolean,
+    onColumnsChange: (Int) -> Unit,
+    onOpenMedia: (MediaItem) -> Unit,
+    onShareSelected: (List<MediaItem>) -> Unit,
+    onFavoriteSelected: (List<MediaItem>) -> Unit,
+    onDeleteSelected: (List<MediaItem>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Aero.colors
+    val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
+
+    var activeFilter by remember { mutableStateOf(MediaFilter.ALL) }
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var zoomAccumulator by remember { mutableFloatStateOf(1f) }
+
+    val filtered = remember(media, activeFilter) {
+        when (activeFilter) {
+            MediaFilter.ALL -> media
+            MediaFilter.VIDEOS -> media.filter { it.isVideo }
+            MediaFilter.JXL -> media.filter { it.isJxl }
+            MediaFilter.SCREENSHOTS -> media.filter { it.isScreenshot }
+            MediaFilter.FAVORITES -> media.filter { it.isFavorite }
+        }
+    }
+
+    val grouped = remember(filtered) {
+        filtered.groupBy { it.monthYearKey }
+    }
+    val monthLabels = remember(grouped) { grouped.keys.toList() }
+    val inSelection = selectedIds.isNotEmpty()
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.bgCanvas)
+            .statusBarsPadding(),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Clean header or selection bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (inSelection) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { selectedIds = emptySet() }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Cancel", tint = colors.textPrimary)
+                        }
+                        Text(
+                            text = "${selectedIds.size} selected",
+                            style = MaterialTheme.typography.titleLarge.tnum(),
+                            color = colors.textPrimary,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Photos",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "${filtered.size} items",
+                        style = MaterialTheme.typography.labelMedium.tnum(),
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+
+            // Compact filter chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MediaFilter.entries.forEach { filter ->
+                    val selected = activeFilter == filter
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+                            .background(if (selected) colors.accent else colors.bgSurfaceAlt)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) colors.accent else colors.borderHairline,
+                                shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                            )
+                            .clickable { activeFilter = filter }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = filter.label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = if (selected) colors.onAccent else colors.textSecondary,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            if (filtered.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Outlined.PhotoLibrary,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(44.dp),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "No media found",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Grant media access or try another filter.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(gridColumns.coerceIn(2, 5)),
+                    state = gridState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(gridColumns) {
+                            detectTransformGestures { _, _, zoom, _ ->
+                                zoomAccumulator *= zoom
+                                if (zoomAccumulator > 1.28f && gridColumns > 2) {
+                                    onColumnsChange(gridColumns - 1)
+                                    zoomAccumulator = 1f
+                                } else if (zoomAccumulator < 0.78f && gridColumns < 5) {
+                                    onColumnsChange(gridColumns + 1)
+                                    zoomAccumulator = 1f
+                                }
+                            }
+                        },
+                    contentPadding = PaddingValues(
+                        start = AeroTokens.GridGap,
+                        end = AeroTokens.GridGap,
+                        bottom = if (inSelection) 84.dp else 12.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(AeroTokens.GridGap),
+                    verticalArrangement = Arrangement.spacedBy(AeroTokens.GridGap),
+                ) {
+                    grouped.forEach { (month, itemsInMonth) ->
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "hdr_$month") {
+                            Text(
+                                text = month,
+                                style = MaterialTheme.typography.titleMedium.tnum(),
+                                color = colors.textPrimary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            )
+                        }
+                        items(items = itemsInMonth, key = { it.id }) { item ->
+                            val isSelected = selectedIds.contains(item.id)
+                            PhotoGridTile(
+                                item = item,
+                                isSelected = isSelected,
+                                showJxlBadge = showJxlBadge,
+                                onClick = {
+                                    if (inSelection) {
+                                        selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
+                                    } else {
+                                        onOpenMedia(item)
+                                    }
+                                },
+                                onLongClick = { selectedIds = selectedIds + item.id },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (filtered.isNotEmpty()) {
+            TimelineScrubber(
+                monthLabels = monthLabels,
+                onScrollToFraction = { fraction ->
+                    val target = (fraction * filtered.lastIndex).toInt().coerceIn(0, filtered.lastIndex)
+                    scope.launch { gridState.scrollToItem(target) }
+                },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(top = 112.dp, bottom = 16.dp),
+            )
+        }
+
+        if (inSelection) {
+            val selectedItems = filtered.filter { selectedIds.contains(it.id) }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp)
+                    .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+                    .background(colors.bgSurface)
+                    .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { onShareSelected(selectedItems) }) {
+                    Icon(Icons.Outlined.Share, contentDescription = "Share", tint = colors.textPrimary)
+                }
+                IconButton(onClick = {
+                    onFavoriteSelected(selectedItems)
+                    selectedIds = emptySet()
+                }) {
+                    Icon(Icons.Outlined.FavoriteBorder, contentDescription = "Favorite", tint = colors.textPrimary)
+                }
+                IconButton(onClick = {
+                    onDeleteSelected(selectedItems)
+                    selectedIds = emptySet()
+                }) {
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = colors.danger)
+                }
+            }
+        }
+    }
+}

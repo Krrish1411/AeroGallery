@@ -1,0 +1,82 @@
+package io.github.krrish1411.aerogallery.data
+
+import android.net.Uri
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class MediaItem(
+    val id: Long,
+    val contentUri: Uri,
+    val displayName: String,
+    val path: String,
+    val bucketId: String,
+    val bucketName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val width: Int,
+    val height: Int,
+    val dateAddedSec: Long,
+    val dateModifiedSec: Long,
+    val durationMs: Long,
+    val isVideo: Boolean,
+    val isFavorite: Boolean = false,
+) {
+    val isJxl: Boolean
+        get() = mimeType.equals("image/jxl", ignoreCase = true) ||
+            displayName.endsWith(".jxl", ignoreCase = true)
+
+    val isScreenshot: Boolean
+        get() = path.contains("Screenshots", ignoreCase = true) ||
+            bucketName.equals("Screenshots", ignoreCase = true)
+
+    val monthYearKey: String
+        get() = monthFormatter.format(Date(dateAddedSec * 1000L))
+
+    companion object {
+        private val monthFormatter = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    }
+}
+
+data class FolderSummary(
+    val bucketId: String,
+    val name: String,
+    val path: String,
+    val itemCount: Int,
+    val coverUri: Uri,
+    val hasNoMedia: Boolean = false,
+)
+
+enum class MediaFilter(val label: String) {
+    ALL("All"),
+    VIDEOS("Videos"),
+    JXL("JXL"),
+    SCREENSHOTS("Screenshots"),
+    FAVORITES("Favorites"),
+}
+
+fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    val gb = mb / 1024.0
+    return when {
+        gb >= 1.0 -> "%.2f GB".format(gb)
+        mb >= 1.0 -> "%.1f MB".format(mb)
+        kb >= 1.0 -> "%.0f KB".format(kb)
+        else -> "$bytes B"
+    }
+}
+
+fun formatDuration(ms: Long): String {
+    if (ms <= 0L) return "0:00"
+    val totalSec = ms / 1000L
+    val hours = totalSec / 3600L
+    val minutes = (totalSec % 3600L) / 60L
+    val seconds = totalSec % 60L
+    return if (hours > 0L) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%d:%02d".format(minutes, seconds)
+    }
+}

@@ -1,0 +1,83 @@
+package io.github.krrish1411.aerogallery.data
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Strict L2 disk LRU hard cache cap manager (25 MB – 500 MB, default 100 MB).
+ * Enforces eviction whenever usage exceeds 95% of the user's cap.
+ */
+class HardCacheManager(
+    context: Context,
+    private val preferences: AeroPreferences,
+) {
+    private val thumbCacheDir = File(context.cacheDir, "aero_thumbs").apply { mkdirs() }
+    private val shareTmpDir = File(context.cacheDir, "share_tmp").apply { mkdirs() }
+
+    private val _usageBytes = MutableStateFlow(0L)
+    val usageBytes: StateFlow<Long> = _usageBytes.asStateFlow()
+
+    suspend fun refreshUsage() = withContext(Dispatchers.IO) {
+        _usageBytes.value = computeDirectorySize(thumbCacheDir) + computeDirectorySize(shareTmpDir)
+    }
+
+    suspend fun enforceCap() = withContext(Dispatchers.IO) {
+        val capMb = preferences.settings.first().cacheCapMb
+        val capBytes = capMb.toLong() * 1024L * 1024L
+        val highWaterMark = (capBytes * 95L) / 100L
+
+        val files = thumbCacheDir.walkTopDown()
+            .filter { it.isFile }
+            .sortedBy { it.lastModified() }
+            .toMutableList()
+
+        var total = files.sumOf { it.length() }
+        var idx = 0
+        while (total > highWaterMark && idx < files.size) {
+            val oldest = files[idx]
+            val len = oldest.length()
+            if (oldest.delete()) {
+                total -= len
+            }
+            idx++
+        }
+        _usageBytes.value = total + computeDirectorySize(shareTmpDir)
+    }
+
+    suspend fun purgeAllCache(): Long = withContext(Dispatchers.IO) {
+        val before = computeDirectorySize(thumbCacheDir) + computeDirectorySize(shareTmpDir)
+        clearDirectory(thumbCacheDir)
+        clearDirectory(shareTmpDir)
+        _usageBytes.value = 0L
+        before
+    }
+
+    suspend fun purgeShareTemp() = withContext(Dispatchers.IO) {
+        clearDirectory(shareTmpDir)
+        refreshUsage()
+    }
+
+    fun getShareTempDir(): File = shareTmpDir.apply { mkdirs() }
+
+    private fun computeDirectorySize(dir: File): Long {
+        if (!dir.exists()) return 0L
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    private fun clearDirectory(dir: File) {
+        if (!dir.exists()) return
+        dir.listFiles()?.forEach { child ->
+            if (child.isDirectory) {
+                child.deleteRecursively()
+            } else {
+                child.delete()
+            }
+        }
+    }
+}

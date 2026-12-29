@@ -1,0 +1,170 @@
+package io.github.krrish1411.aerogallery.ui.theme
+
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+
+@Immutable
+data class AeroColors(
+    val isDark: Boolean,
+    val bgCanvas: Color,
+    val bgSurface: Color,
+    val bgSurfaceAlt: Color,
+    val borderHairline: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val danger: Color,
+    val success: Color,
+    val warning: Color,
+)
+
+val LocalAeroColors = staticCompositionLocalOf {
+    AeroColors(
+        isDark = false,
+        bgCanvas = AeroTokens.LightBgCanvas,
+        bgSurface = AeroTokens.LightBgSurface,
+        bgSurfaceAlt = AeroTokens.LightBgSurfaceAlt,
+        borderHairline = AeroTokens.LightBorderHairline,
+        textPrimary = AeroTokens.LightTextPrimary,
+        textSecondary = AeroTokens.LightTextSecondary,
+        accent = AccentPreset.STEEL_BLUE.lightAccent,
+        onAccent = AccentPreset.STEEL_BLUE.lightOnAccent,
+        danger = AeroTokens.LightDanger,
+        success = AeroTokens.LightSuccess,
+        warning = AeroTokens.LightWarning,
+    )
+}
+
+val LocalReducedMotion = staticCompositionLocalOf { false }
+
+@Composable
+fun AeroTheme(
+    themeMode: ThemeMode = ThemeMode.LIGHT,
+    accentPreset: AccentPreset = AccentPreset.STEEL_BLUE,
+    reducedMotionPref: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val isDark = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.AMOLED_DARK -> true
+    }
+
+    val systemReducedMotion = remember(context) {
+        try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        } catch (_: Exception) {
+            false
+        }
+    }
+    val reducedMotion = reducedMotionPref || systemReducedMotion
+
+    val dynamicAccent: Pair<Color, Color>? =
+        if (accentPreset == AccentPreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val scheme = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            scheme.primary to scheme.onPrimary
+        } else {
+            null
+        }
+
+    val accent = dynamicAccent?.first ?: if (isDark) accentPreset.darkAccent else accentPreset.lightAccent
+    val onAccent = dynamicAccent?.second ?: if (isDark) accentPreset.darkOnAccent else accentPreset.lightOnAccent
+
+    val aeroColors = if (isDark) {
+        AeroColors(
+            isDark = true,
+            bgCanvas = AeroTokens.DarkBgCanvas,
+            bgSurface = AeroTokens.DarkBgSurface,
+            bgSurfaceAlt = AeroTokens.DarkBgSurfaceAlt,
+            borderHairline = AeroTokens.DarkBorderHairline,
+            textPrimary = AeroTokens.DarkTextPrimary,
+            textSecondary = AeroTokens.DarkTextSecondary,
+            accent = accent,
+            onAccent = onAccent,
+            danger = AeroTokens.DarkDanger,
+            success = AeroTokens.DarkSuccess,
+            warning = AeroTokens.DarkWarning,
+        )
+    } else {
+        AeroColors(
+            isDark = false,
+            bgCanvas = AeroTokens.LightBgCanvas,
+            bgSurface = AeroTokens.LightBgSurface,
+            bgSurfaceAlt = AeroTokens.LightBgSurfaceAlt,
+            borderHairline = AeroTokens.LightBorderHairline,
+            textPrimary = AeroTokens.LightTextPrimary,
+            textSecondary = AeroTokens.LightTextSecondary,
+            accent = accent,
+            onAccent = onAccent,
+            danger = AeroTokens.LightDanger,
+            success = AeroTokens.LightSuccess,
+            warning = AeroTokens.LightWarning,
+        )
+    }
+
+    val materialScheme = if (isDark) {
+        darkColorScheme(
+            primary = aeroColors.accent,
+            onPrimary = aeroColors.onAccent,
+            background = aeroColors.bgCanvas,
+            onBackground = aeroColors.textPrimary,
+            surface = aeroColors.bgSurface,
+            onSurface = aeroColors.textPrimary,
+            surfaceVariant = aeroColors.bgSurfaceAlt,
+            onSurfaceVariant = aeroColors.textSecondary,
+            outline = aeroColors.borderHairline,
+            error = aeroColors.danger,
+        )
+    } else {
+        lightColorScheme(
+            primary = aeroColors.accent,
+            onPrimary = aeroColors.onAccent,
+            background = aeroColors.bgCanvas,
+            onBackground = aeroColors.textPrimary,
+            surface = aeroColors.bgSurface,
+            onSurface = aeroColors.textPrimary,
+            surfaceVariant = aeroColors.bgSurfaceAlt,
+            onSurfaceVariant = aeroColors.textSecondary,
+            outline = aeroColors.borderHairline,
+            error = aeroColors.danger,
+        )
+    }
+
+    CompositionLocalProvider(
+        LocalAeroColors provides aeroColors,
+        LocalReducedMotion provides reducedMotion,
+    ) {
+        MaterialTheme(
+            colorScheme = materialScheme,
+            typography = AeroTypography.MaterialTypography,
+            content = content,
+        )
+    }
+}
+
+object Aero {
+    val colors: AeroColors
+        @Composable get() = LocalAeroColors.current
+
+    val reducedMotion: Boolean
+        @Composable get() = LocalReducedMotion.current
+}

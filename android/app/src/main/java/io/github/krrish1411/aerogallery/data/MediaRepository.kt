@@ -1,0 +1,202 @@
+package io.github.krrish1411.aerogallery.data
+
+import android.content.ContentUris
+import android.content.Context
+import android.os.Build
+import android.provider.MediaStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Queries MediaStore safely in batches, strictly excluding the Vault directory (`/.avlt/`).
+ * Also manages SQLite-backed favorites, virtual albums, hidden folders, and local recycle bin.
+ */
+class MediaRepository(
+    private val context: Context,
+    private val database: AeroDatabase,
+    private val cacheManager: HardCacheManager,
+) {
+    private val dao = database.dao()
+    private val binDir = File(context.filesDir, "recycle_bin").apply { mkdirs() }
+
+    val favoriteIds: Flow<List<Long>> = dao.observeFavoriteIds()
+    val virtualAlbums: Flow<List<VirtualAlbumEntity>> = dao.observeVirtualAlbums()
+    val recycleBinItems: Flow<List<RecycleBinEntity>> = dao.observeRecycleBin()
+    val hiddenFolderIds: Flow<List<String>> = dao.observeHiddenFolderIds()
+
+    suspend fun loadAllMedia(showNoMedia: Boolean = false): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            val favSet = dao.observeFavoriteIds().first().toSet()
+            val hiddenSet = dao.observeHiddenFolderIds().first().toSet()
+            val results = ArrayList<MediaItem>(256)
+
+            val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            } else {
+                MediaStore.Files.getContentUri("external")
+            }
+
+            val projection = arrayOf(
+                MediaStore.Files.FileColumns._ID,
+                MediaStore.Files.FileColumns.DISPLAY_NAME,
+                MediaStore.Files.FileColumns.DATA,
+                MediaStore.Files.FileColumns.BUCKET_ID,
+                MediaStore.Files.FileColumns.BUCKET_DISPLAY_NAME,
+                MediaStore.Files.FileColumns.MIME_TYPE,
+                MediaStore.Files.FileColumns.SIZE,
+                MediaStore.Files.FileColumns.WIDTH,
+                MediaStore.Files.FileColumns.HEIGHT,
+                MediaStore.Files.FileColumns.DATE_ADDED,
+                MediaStore.Files.FileColumns.DATE_MODIFIED,
+                MediaStore.Video.Media.DURATION,
+                MediaStore.Files.FileColumns.MEDIA_TYPE,
+            )
+
+            val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=?"
+            val selectionArgs = arrayOf(
+                MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+                MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString(),
+            )
+            val sortOrder = "${MediaStore.Files.FileColumns.DATE_ADDED} DESC"
+
+            runCatching {
+                context.contentResolver.query(collection, projection, selection, selectionArgs, sortOrder)
+                    ?.use { cursor ->
+                        val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+                        val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                        val dataIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA)
+                        val bucketIdIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.BUCKET_ID)
+                        val bucketNameIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.BUCKET_DISPLAY_NAME)
+                        val mimeIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MIME_TYPE)
+                        val sizeIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+                        val widthIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.WIDTH)
+                        val heightIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.HEIGHT)
+                        val addedIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_ADDED)
+                        val modIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
+                        val durIdx = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                        val typeIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
+
+                        while (cursor.moveToNext()) {
+                            val path = cursor.getString(dataIdx).orEmpty()
+                            // Security invariant: always skip Vault directory
+                            if (path.contains("/.avlt/")) continue
+
+                            val bucketId = cursor.getString(bucketIdIdx).orEmpty()
+                            if (!showNoMedia && hiddenSet.contains(bucketId)) continue
+
+                            val parentDir = File(path).parentFile
+                            if (!showNoMedia && parentDir != null && File(parentDir, ".nomedia").exists()) {
+                                continue
+                            }
+
+                            val id = cursor.getLong(idIdx)
+                            val mediaType = cursor.getInt(typeIdx)
+                            val isVideo = mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+                            val contentUri = ContentUris.withAppendedId(
+                                if (isVideo) {
+                                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                                } else {
+                                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                                },
+                                id,
+                            )
+                            results.add(
+                                MediaItem(
+                                    id = id,
+                                    contentUri = contentUri,
+                                    displayName = cursor.getString(nameIdx).orEmpty().ifBlank { "Untitled" },
+                                    path = path,
+                                    bucketId = bucketId,
+                                    bucketName = cursor.getString(bucketNameIdx).orEmpty().ifBlank { "Other" },
+                                    mimeType = cursor.getString(mimeIdx).orEmpty(),
+                                    sizeBytes = cursor.getLong(sizeIdx),
+                                    width = cursor.getInt(widthIdx),
+                                    height = cursor.getInt(heightIdx),
+                                    dateAddedSec = cursor.getLong(addedIdx),
+                                    dateModifiedSec = cursor.getLong(modIdx),
+                                    durationMs = if (isVideo) cursor.getLong(durIdx) else 0L,
+                                    isVideo = isVideo,
+                                    isFavorite = favSet.contains(id),
+                                ),
+                            )
+                        }
+                    }
+            }
+            cacheManager.enforceCap()
+            results
+        }
+
+    suspend fun toggleFavorite(mediaId: Long, currentlyFavorite: Boolean) {
+        if (currentlyFavorite) {
+            dao.removeFavorite(mediaId)
+        } else {
+            dao.addFavorite(FavoriteEntity(mediaId = mediaId))
+        }
+    }
+
+    suspend fun createVirtualAlbum(name: String): Long {
+        return dao.insertVirtualAlbum(VirtualAlbumEntity(name = name.trim()))
+    }
+
+    suspend fun deleteVirtualAlbum(albumId: Long) {
+        dao.deleteVirtualAlbum(albumId)
+    }
+
+    suspend fun moveToRecycleBin(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val source = File(item.path)
+            if (source.exists()) {
+                val target = File(binDir, "${System.currentTimeMillis()}_${item.displayName}")
+                source.copyTo(target, overwrite = true)
+                source.delete()
+                dao.insertBinItem(
+                    RecycleBinEntity(
+                        originalMediaId = item.id,
+                        displayName = item.displayName,
+                        originalPath = item.path,
+                        binFilePath = target.absolutePath,
+                        mimeType = item.mimeType,
+                        sizeBytes = item.sizeBytes,
+                    ),
+                )
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+    }
+
+    suspend fun restoreFromBin(entry: RecycleBinEntity): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val binFile = File(entry.binFilePath)
+            val dest = File(entry.originalPath)
+            if (binFile.exists()) {
+                dest.parentFile?.mkdirs()
+                binFile.copyTo(dest, overwrite = true)
+                binFile.delete()
+            }
+            dao.deleteBinItem(entry.id)
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun emptyRecycleBin() = withContext(Dispatchers.IO) {
+        binDir.listFiles()?.forEach { it.deleteRecursively() }
+        dao.clearBinTable()
+    }
+
+    suspend fun toggleHideFolder(bucketId: String, path: String, hide: Boolean) {
+        if (hide) {
+            dao.hideFolder(HiddenFolderEntity(bucketId, path))
+        } else {
+            dao.unhideFolder(bucketId)
+        }
+    }
+
+    fun getBinDirectorySizeBytes(): Long {
+        return binDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+}
