@@ -5,7 +5,9 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use rand_core::{OsRng, RngCore};
 use zeroize::Zeroize;
 
-use super::crypto::{decrypt_chunk, encrypt_chunk, generate_base_nonce, KEY_LEN, NONCE_LEN};
+use super::crypto::{
+    decrypt_chunk, encrypt_chunk, generate_base_nonce, VaultCryptoError, KEY_LEN, NONCE_LEN,
+};
 
 pub const SALT_LEN: usize = 16;
 pub const SLOT_COUNT: usize = 3; // [0]=Real, [1]=Decoy, [2]=Recovery
@@ -41,6 +43,14 @@ pub fn derive_key_argon2id(secret: &[u8], salt: &[u8; SALT_LEN]) -> [u8; KEY_LEN
         .hash_password_into(secret, salt, &mut out)
         .expect("argon2id derive");
     out
+}
+
+#[uniffi::export]
+pub fn vault_derive_key_ffi(secret: Vec<u8>, salt: Vec<u8>) -> Result<Vec<u8>, VaultCryptoError> {
+    let salt_arr: [u8; SALT_LEN] = salt
+        .try_into()
+        .map_err(|_| VaultCryptoError::InvalidParams)?;
+    Ok(derive_key_argon2id(&secret, &salt_arr).to_vec())
 }
 
 fn wrap_key(secret: &[u8], master_key: &[u8; KEY_LEN], slot_id: u64) -> VaultKeySlot {

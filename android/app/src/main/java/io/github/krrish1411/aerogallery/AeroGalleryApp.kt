@@ -13,6 +13,7 @@ import io.github.krrish1411.aerogallery.data.AeroDatabase
 import io.github.krrish1411.aerogallery.data.AeroPreferences
 import io.github.krrish1411.aerogallery.data.HardCacheManager
 import io.github.krrish1411.aerogallery.data.MediaRepository
+import io.github.krrish1411.aerogallery.data.VaultRepository
 import okio.Path.Companion.toOkioPath
 
 class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
@@ -25,6 +26,7 @@ class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
         private set
     lateinit var mediaRepository: MediaRepository
         private set
+    val vaultRepository: VaultRepository by lazy { VaultRepository(this) }
 
     override fun onCreate() {
         super.onCreate()
