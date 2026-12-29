@@ -1,0 +1,186 @@
+//! 12-chunk sliding-window RAM ring buffer (`n..n+11`) with O(1) seek
+//! and mandatory `zeroize` overwrite on every evicted slot and on drop.
+
+use zeroize::Zeroize;
+
+pub const RING_WINDOW_SLOTS: usize = 12;
+
+#[derive(Default)]
+struct RingSlot {
+    chunk_index: Option<u64>,
+    data: Vec<u8>,
+}
+
+impl RingSlot {
+    fn wipe(&mut self) {
+        self.data.zeroize();
+        self.data.clear();
+        self.chunk_index = None;
+    }
+}
+
+pub struct VaultRingBuffer {
+    chunk_size: usize,
+    total_size: u64,
+    current_chunk: u64,
+    prefetch_generation: u64,
+    slots: Vec<RingSlot>,
+}
+
+impl VaultRingBuffer {
+    pub fn new(chunk_size: usize, total_size: u64) -> Self {
+        let slots = (0..RING_WINDOW_SLOTS)
+            .map(|_| RingSlot::default())
+            .collect();
+        Self {
+            chunk_size: chunk_size.max(1),
+            total_size,
+            current_chunk: 0,
+            prefetch_generation: 0,
+            slots,
+        }
+    }
+
+    pub fn chunk_size(&self) -> usize {
+        self.chunk_size
+    }
+
+    pub fn total_size(&self) -> u64 {
+        self.total_size
+    }
+
+    pub fn current_chunk(&self) -> u64 {
+        self.current_chunk
+    }
+
+    pub fn prefetch_generation(&self) -> u64 {
+        self.prefetch_generation
+    }
+
+    /// Reads bytes starting at `offset`, hydrating missing chunks via `loader`
+    /// and immediately zeroizing any evicted slot outside `target_chunk..target_chunk+11`.
+    pub fn read_at<F>(&mut self, byte_offset: u64, len: usize, mut loader: F) -> Vec<u8>
+    where
+        F: FnMut(u64) -> Option<Vec<u8>>,
+    {
+        if byte_offset >= self.total_size || len == 0 {
+            return Vec::new();
+        }
+        let target_chunk = byte_offset / self.chunk_size as u64;
+        if target_chunk != self.current_chunk {
+            self.evict_before(target_chunk);
+            self.current_chunk = target_chunk;
+        }
+
+        let end = (byte_offset + len as u64).min(self.total_size);
+        let mut out = Vec::with_capacity((end - byte_offset) as usize);
+        let mut cursor = byte_offset;
+
+        while cursor < end {
+            let chunk_idx = cursor / self.chunk_size as u64;
+            let in_chunk = (cursor % self.chunk_size as u64) as usize;
+            self.ensure_loaded(chunk_idx, &mut loader);
+            let slot_idx = (chunk_idx as usize) % RING_WINDOW_SLOTS;
+            let slot = &self.slots[slot_idx];
+            if slot.chunk_index != Some(chunk_idx) || in_chunk >= slot.data.len() {
+                break;
+            }
+            let take = ((end - cursor) as usize).min(slot.data.len() - in_chunk);
+            out.extend_from_slice(&slot.data[in_chunk..in_chunk + take]);
+            cursor += take as u64;
+        }
+        out
+    }
+
+    /// O(1) seek: bumps prefetch generation, zeroizes stale slots, updates active chunk.
+    pub fn seek(&mut self, byte_offset: u64) -> u64 {
+        let clamped = byte_offset.min(self.total_size);
+        let target_chunk = clamped / self.chunk_size as u64;
+        self.prefetch_generation = self.prefetch_generation.wrapping_add(1);
+        self.zeroize_all();
+        self.current_chunk = target_chunk;
+        target_chunk
+    }
+
+    pub fn evict_before(&mut self, keep_from: u64) {
+        for slot in &mut self.slots {
+            if let Some(idx) = slot.chunk_index {
+                if idx < keep_from {
+                    slot.wipe();
+                }
+            }
+        }
+    }
+
+    pub fn zeroize_all(&mut self) {
+        for slot in &mut self.slots {
+            slot.wipe();
+        }
+    }
+
+    pub fn loaded_slot_count(&self) -> usize {
+        self.slots
+            .iter()
+            .filter(|s| s.chunk_index.is_some())
+            .count()
+    }
+
+    fn ensure_loaded<F>(&mut self, chunk_idx: u64, loader: &mut F)
+    where
+        F: FnMut(u64) -> Option<Vec<u8>>,
+    {
+        let slot_idx = (chunk_idx as usize) % RING_WINDOW_SLOTS;
+        if self.slots[slot_idx].chunk_index == Some(chunk_idx) {
+            return;
+        }
+        self.slots[slot_idx].wipe();
+        if let Some(bytes) = loader(chunk_idx) {
+            self.slots[slot_idx].chunk_index = Some(chunk_idx);
+            self.slots[slot_idx].data = bytes;
+        }
+    }
+}
+
+impl Drop for VaultRingBuffer {
+    fn drop(&mut self) {
+        self.zeroize_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sequential_read_evicts_and_seeks_in_o1() {
+        let chunk_size = 4;
+        let data: Vec<u8> = (0u8..80u8).collect();
+        let mut ring = VaultRingBuffer::new(chunk_size, data.len() as u64);
+
+        let loader = |idx: u64| -> Option<Vec<u8>> {
+            let start = (idx as usize) * chunk_size;
+            let end = (start + chunk_size).min(data.len());
+            if start < data.len() {
+                Some(data[start..end].to_vec())
+            } else {
+                None
+            }
+        };
+
+        let slice = ring.read_at(2, 10, loader);
+        assert_eq!(slice, &data[2..12]);
+        assert!(ring.loaded_slot_count() > 0);
+
+        let gen_before = ring.prefetch_generation();
+        let target_chunk = ring.seek(40);
+        assert_eq!(target_chunk, 10);
+        assert_ne!(ring.prefetch_generation(), gen_before);
+        assert_eq!(ring.loaded_slot_count(), 0);
+
+        let jumped = ring.read_at(40, 8, loader);
+        assert_eq!(jumped, &data[40..48]);
+
+        ring.zeroize_all();
+        assert_eq!(ring.loaded_slot_count(), 0);
+    }
+}

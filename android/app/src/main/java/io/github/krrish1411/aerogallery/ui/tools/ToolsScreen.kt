@@ -57,11 +57,11 @@ private val toolTiles = listOf(
     ToolTile("bin", "Recycle Bin", "Restore deleted media", Icons.Outlined.DeleteOutline, null),
     ToolTile("link", "Link Viewer", "Zero-trace stream", Icons.Outlined.Link, null),
     ToolTile("studio", "Pro Editor", "GPU shader & LUTs", Icons.Outlined.AutoAwesome, null),
-    ToolTile("heavy", "Heavy Media", "Find largest files", Icons.Outlined.Storage, "Phase 3"),
-    ToolTile("duplicates", "Duplicate Finder", "SHA-256 & dHash", Icons.Outlined.FilterNone, "Phase 3"),
-    ToolTile("swipe", "Smart Swipe", "Isolated cleanup", Icons.Outlined.CleaningServices, "Phase 3"),
-    ToolTile("jxl", "Batch JXL", "Lossless compression", Icons.Outlined.Compress, "Phase 3"),
-    ToolTile("date", "EXIF Date Fix", "Repair timestamps", Icons.Outlined.EditCalendar, "Phase 3"),
+    ToolTile("heavy", "Heavy Media", "Find largest files", Icons.Outlined.Storage, null),
+    ToolTile("duplicates", "Duplicate Finder", "SHA-256 & dHash", Icons.Outlined.FilterNone, null),
+    ToolTile("swipe", "Smart Swipe", "Isolated cleanup", Icons.Outlined.CleaningServices, null),
+    ToolTile("jxl", "Batch JXL", "Lossless compression", Icons.Outlined.Compress, null),
+    ToolTile("date", "EXIF Date Fix", "Repair timestamps", Icons.Outlined.EditCalendar, null),
 )
 
 @Composable
@@ -72,7 +72,7 @@ fun ToolsScreen(
     onOpenRecycleBin: () -> Unit,
     onOpenLinkViewer: () -> Unit,
     onOpenProEditor: () -> Unit,
-    onToolPlaceholder: (String) -> Unit,
+    onOpenTool: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
@@ -161,7 +161,7 @@ fun ToolsScreen(
                             "bin" -> onOpenRecycleBin()
                             "link" -> onOpenLinkViewer()
                             "studio" -> onOpenProEditor()
-                            else -> onToolPlaceholder(tile.title)
+                            else -> onOpenTool(tile.id)
                         }
                     }
                     .padding(14.dp),

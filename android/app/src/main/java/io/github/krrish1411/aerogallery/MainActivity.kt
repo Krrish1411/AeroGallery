@@ -1,7 +1,6 @@
 package io.github.krrish1411.aerogallery
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -22,9 +21,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.platform.BiometricStrongHelper
+import io.github.krrish1411.aerogallery.platform.VaultLockGuard
 import io.github.krrish1411.aerogallery.ui.components.AeroTab
 import io.github.krrish1411.aerogallery.ui.editor.PhotoEditorScreen
 import io.github.krrish1411.aerogallery.ui.photos.MediaInfoSheet
@@ -33,30 +35,40 @@ import io.github.krrish1411.aerogallery.ui.photos.SmartShareSheet
 import io.github.krrish1411.aerogallery.ui.player.VideoPlayerScreen
 import io.github.krrish1411.aerogallery.ui.theme.AeroTheme
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
+import io.github.krrish1411.aerogallery.ui.tools.BatchJxlConverterScreen
+import io.github.krrish1411.aerogallery.ui.tools.DuplicatesScreen
+import io.github.krrish1411.aerogallery.ui.tools.ExifDateFixerScreen
+import io.github.krrish1411.aerogallery.ui.tools.HeavyMediaScreen
 import io.github.krrish1411.aerogallery.ui.tools.LinkViewerScreen
 import io.github.krrish1411.aerogallery.ui.tools.RecycleBinScreen
+import io.github.krrish1411.aerogallery.ui.tools.SmartSwipeCleanupScreen
+import io.github.krrish1411.aerogallery.ui.vault.VaultGateScreen
+import io.github.krrish1411.aerogallery.ui.vault.VaultMediaScreen
+import io.github.krrish1411.aerogallery.ui.vault.VaultSetupScreen
 import io.github.krrish1411.aerogallery.ui.welcome.WelcomeScreen
 import io.github.krrish1411.aerogallery.ui.welcome.WelcomeViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as AeroGalleryApp
-        setContent {
-            AeroGalleryRoot(app)
-        }
+        setContent { AeroGalleryRoot(app) }
+    }
+
+    override fun onPause() {
+        BiometricStrongHelper.clearPendingAuth()
+        VaultLockGuard.recordBackgroundPause()
+        super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
         val app = application as AeroGalleryApp
-        lifecycleScope.launch(Dispatchers.IO) {
-            app.cacheManager.purgeShareTemp()
-        }
+        lifecycleScope.launch(Dispatchers.IO) { app.cacheManager.purgeShareTemp() }
     }
 }
 
@@ -74,6 +86,7 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
 
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val notify: (String) -> Unit = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
 
     var activeTab by remember { mutableStateOf(AeroTab.PHOTOS) }
     var activeFolder by remember { mutableStateOf<FolderSummary?>(null) }
@@ -83,13 +96,12 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
     var playerTarget by remember { mutableStateOf<MediaItem?>(null) }
     var shareTargets by remember { mutableStateOf<List<MediaItem>?>(null) }
     var infoTarget by remember { mutableStateOf<MediaItem?>(null) }
-    var showRecycleBin by remember { mutableStateOf(false) }
-    var showLinkViewer by remember { mutableStateOf(false) }
+    var activeToolRoute by remember { mutableStateOf<String?>(null) }
+    var vaultRoute by remember { mutableStateOf<String?>(null) } // setup | gate | open_real | open_decoy
+    var configuredVaultPin by remember { mutableStateOf<String?>(null) }
 
     val refreshMedia: () -> Unit = {
-        scope.launch {
-            mediaItems = app.mediaRepository.loadAllMedia(settings.showNoMediaFolders)
-        }
+        scope.launch { mediaItems = app.mediaRepository.loadAllMedia(settings.showNoMediaFolders) }
     }
 
     LaunchedEffect(Unit) { app.cacheManager.refreshUsage() }
@@ -104,47 +116,55 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
             FolderSummary(bucketId, first.bucketName, File(first.path).parent.orEmpty(), items.size, first.contentUri)
         }.sortedByDescending { it.itemCount }
     }
-
     val visiblePhotos = remember(mediaItems, activeFolder) {
         val folder = activeFolder
         if (folder == null) mediaItems else mediaItems.filter { it.bucketId == folder.bucketId }
     }
 
-    AeroTheme(
-        themeMode = settings.themeMode,
-        accentPreset = settings.accentPreset,
-        reducedMotionPref = settings.reducedMotion,
-    ) {
+    AeroTheme(settings.themeMode, settings.accentPreset, settings.reducedMotion) {
         Box(modifier = Modifier.fillMaxSize()) {
             when {
-                !settings.onboardingCompleted -> {
-                    val welcomeVm = remember { WelcomeViewModel(app.preferences) }
-                    WelcomeScreen(viewModel = welcomeVm, onFinish = refreshMedia)
-                }
-
-                playerTarget != null -> VideoPlayerScreen(
-                    item = playerTarget!!,
-                    onBack = { playerTarget = null },
-                    onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-                    onMediaSaved = refreshMedia,
+                !settings.onboardingCompleted -> WelcomeScreen(remember { WelcomeViewModel(app.preferences) }, refreshMedia)
+                vaultRoute == "setup" -> VaultSetupScreen(
+                    onBack = { vaultRoute = null },
+                    onSetupComplete = { pin, _ -> configuredVaultPin = pin; vaultRoute = "open_real"; notify("Encrypted Vault created") },
                 )
-
+                vaultRoute == "gate" -> VaultGateScreen(
+                    onBack = { vaultRoute = null },
+                    onUnlockSuccess = { isDecoy -> vaultRoute = if (isDecoy) "open_decoy" else "open_real" },
+                    onSubmitPin = { entered -> if (entered == configuredVaultPin) false else null },
+                )
+                vaultRoute == "open_real" || vaultRoute == "open_decoy" -> VaultMediaScreen(
+                    isDecoySession = vaultRoute == "open_decoy",
+                    onLockAndExit = { vaultRoute = null },
+                    onWipeVault = { configuredVaultPin = null; vaultRoute = null; notify("Vault wiped securely") },
+                )
+                playerTarget != null -> VideoPlayerScreen(playerTarget!!, { playerTarget = null }, notify, refreshMedia)
                 editorTarget != null -> PhotoEditorScreen(
                     item = editorTarget!!,
                     onBack = { editorTarget = null },
-                    onSaved = { msg ->
-                        editorTarget = null
-                        refreshMedia()
-                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                    },
-                    onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                    onSaved = { msg -> editorTarget = null; refreshMedia(); notify(msg) },
+                    onNotify = notify,
                 )
-
-                showLinkViewer -> LinkViewerScreen(
-                    onBack = { showLinkViewer = false },
-                    onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                activeToolRoute == "link" -> LinkViewerScreen({ activeToolRoute = null }, notify)
+                activeToolRoute == "heavy" -> HeavyMediaScreen(mediaItems, { activeToolRoute = null }) { item ->
+                    scope.launch { app.mediaRepository.moveToRecycleBin(item); refreshMedia(); notify("Moved to Recycle Bin") }
+                }
+                activeToolRoute == "duplicates" -> DuplicatesScreen(mediaItems, { activeToolRoute = null }) { extras ->
+                    scope.launch { extras.forEach { app.mediaRepository.moveToRecycleBin(it) }; refreshMedia(); notify("Trashed ${extras.size} duplicate(s)") }
+                }
+                activeToolRoute == "swipe" -> SmartSwipeCleanupScreen(mediaItems, { activeToolRoute = null }) { item ->
+                    scope.launch { app.mediaRepository.moveToRecycleBin(item); refreshMedia() }
+                }
+                activeToolRoute == "jxl" -> BatchJxlConverterScreen(mediaItems, { activeToolRoute = null }, notify)
+                activeToolRoute == "date" -> ExifDateFixerScreen(mediaItems, { activeToolRoute = null }, notify)
+                activeToolRoute == "bin" -> RecycleBinScreen(
+                    items = recycleBinItems,
+                    autoPurgeDays = settings.recycleBinDays,
+                    onBack = { activeToolRoute = null },
+                    onRestore = { entry -> scope.launch { app.mediaRepository.restoreFromBin(entry); refreshMedia(); notify("Restored ${entry.displayName}") } },
+                    onEmptyAll = { scope.launch { app.mediaRepository.emptyRecycleBin(); notify("Recycle Bin emptied") } },
                 )
-
                 viewerStartItem != null -> {
                     val startIdx = visiblePhotos.indexOfFirst { it.id == viewerStartItem?.id }.coerceAtLeast(0)
                     MediaViewerScreen(
@@ -154,45 +174,18 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
                         onShare = { shareTargets = listOf(it) },
                         onEditPlaceholder = { item -> if (item.isVideo) playerTarget = item else editorTarget = item },
                         onOpenInfo = { infoTarget = it },
-                        onToggleFavorite = { item ->
-                            scope.launch {
-                                app.mediaRepository.toggleFavorite(item.id, item.isFavorite)
-                                refreshMedia()
-                            }
-                        },
-                        onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                        onToggleFavorite = { item -> scope.launch { app.mediaRepository.toggleFavorite(item.id, item.isFavorite); refreshMedia() } },
+                        onNotify = notify,
                         onDelete = { item ->
                             scope.launch {
                                 val moved = app.mediaRepository.moveToRecycleBin(item)
                                 viewerStartItem = null
                                 refreshMedia()
-                                snackbarHostState.showSnackbar(
-                                    if (moved) "Moved to Recycle Bin" else "Could not move item to Recycle Bin",
-                                )
+                                notify(if (moved) "Moved to Recycle Bin" else "Could not move item to Recycle Bin")
                             }
                         },
                     )
                 }
-
-                showRecycleBin -> RecycleBinScreen(
-                    items = recycleBinItems,
-                    autoPurgeDays = settings.recycleBinDays,
-                    onBack = { showRecycleBin = false },
-                    onRestore = { entry ->
-                        scope.launch {
-                            app.mediaRepository.restoreFromBin(entry)
-                            refreshMedia()
-                            snackbarHostState.showSnackbar("Restored ${entry.displayName}")
-                        }
-                    },
-                    onEmptyAll = {
-                        scope.launch {
-                            app.mediaRepository.emptyRecycleBin()
-                            snackbarHostState.showSnackbar("Recycle Bin emptied")
-                        }
-                    },
-                )
-
                 else -> AeroGalleryTabsScaffold(
                     app = app,
                     settings = settings,
@@ -209,16 +202,14 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
                     refreshMedia = refreshMedia,
                     onOpenMedia = { item -> if (item.isVideo) playerTarget = item else viewerStartItem = item },
                     onShareSelected = { shareTargets = it },
-                    onOpenRecycleBin = { showRecycleBin = true },
-                    onOpenLinkViewer = { showLinkViewer = true },
+                    onOpenRecycleBin = { activeToolRoute = "bin" },
+                    onOpenLinkViewer = { activeToolRoute = "link" },
                     onOpenProEditor = {
                         val newestPhoto = mediaItems.firstOrNull { !it.isVideo }
-                        if (newestPhoto != null) {
-                            editorTarget = newestPhoto
-                        } else {
-                            scope.launch { snackbarHostState.showSnackbar("No photos found to edit") }
-                        }
+                        if (newestPhoto != null) editorTarget = newestPhoto else notify("No photos found to edit")
                     },
+                    onOpenTool = { id -> activeToolRoute = id },
+                    onOpenVault = { vaultRoute = if (configuredVaultPin == null) "setup" else "gate" },
                 )
             }
 
@@ -226,21 +217,10 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
                 hostState = snackbarHostState,
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp),
             )
-
             shareTargets?.let { targets ->
-                SmartShareSheet(
-                    items = targets,
-                    defaultShareJxlAsJpg = settings.shareJxlAsJpgDefault,
-                    defaultStripExif = settings.stripExifOnShareDefault,
-                    cacheManager = app.cacheManager,
-                    onShareError = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-                    onDismiss = { shareTargets = null },
-                )
+                SmartShareSheet(targets, settings.shareJxlAsJpgDefault, settings.stripExifOnShareDefault, app.cacheManager, notify) { shareTargets = null }
             }
-
-            infoTarget?.let { target ->
-                MediaInfoSheet(item = target, onDismiss = { infoTarget = null })
-            }
+            infoTarget?.let { target -> MediaInfoSheet(target) { infoTarget = null } }
         }
     }
 }

@@ -1,4 +1,6 @@
-//! Hashing (SHA-256) and 256-bin RGB + Luminance histogram computation.
+//! Hashing (SHA-256), perceptual dHash, and 256-bin RGB + Luminance histogram computation.
+
+pub mod duplicates;
 
 use sha2::{Digest, Sha256};
 

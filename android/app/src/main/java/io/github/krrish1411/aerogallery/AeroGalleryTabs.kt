@@ -40,6 +40,8 @@ fun AeroGalleryTabsScaffold(
     onOpenRecycleBin: () -> Unit,
     onOpenLinkViewer: () -> Unit,
     onOpenProEditor: () -> Unit,
+    onOpenTool: (String) -> Unit,
+    onOpenVault: () -> Unit,
 ) {
     Scaffold(
         bottomBar = {
@@ -80,9 +82,7 @@ fun AeroGalleryTabsScaffold(
                     virtualAlbums = virtualAlbums,
                     onCreateVirtualAlbum = { name -> scope.launch { app.mediaRepository.createVirtualAlbum(name) } },
                     onDeleteVirtualAlbum = { id -> scope.launch { app.mediaRepository.deleteVirtualAlbum(id) } },
-                    onVaultPlaceholderClick = {
-                        scope.launch { snackbarHostState.showSnackbar("Encrypted Vault arrives in Phase 3") }
-                    },
+                    onVaultPlaceholderClick = onOpenVault,
                     onFolderClick = { folder ->
                         onActiveFolderChange(folder)
                         onTabChange(AeroTab.PHOTOS)
@@ -101,9 +101,7 @@ fun AeroGalleryTabsScaffold(
                     onOpenRecycleBin = onOpenRecycleBin,
                     onOpenLinkViewer = onOpenLinkViewer,
                     onOpenProEditor = onOpenProEditor,
-                    onToolPlaceholder = { title ->
-                        scope.launch { snackbarHostState.showSnackbar("$title arrives in a later phase") }
-                    },
+                    onOpenTool = onOpenTool,
                 )
 
                 AeroTab.SETTINGS -> SettingsScreen(
