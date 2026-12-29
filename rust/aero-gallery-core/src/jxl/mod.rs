@@ -34,9 +34,7 @@ pub fn is_jxl_signature(bytes: Vec<u8>) -> bool {
     if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0x0A {
         return true;
     }
-    bytes.len() >= 12
-        && bytes[0..4] == [0x00, 0x00, 0x00, 0x0C]
-        && &bytes[4..8] == b"JXL "
+    bytes.len() >= 12 && bytes[0..4] == [0x00, 0x00, 0x00, 0x0C] && &bytes[4..8] == b"JXL "
 }
 
 /// Calculates lossless space savings comparing original JPG bytes against JXL bytes.
@@ -63,11 +61,12 @@ pub fn decode_jxl_to_rgba(bytes: Vec<u8>) -> Result<DecodedImage, JxlError> {
         return Err(JxlError::EmptyInput);
     }
 
-    let image = JxlImage::builder()
-        .read(Cursor::new(bytes))
-        .map_err(|e| JxlError::DecodeFailed {
-            message: e.to_string(),
-        })?;
+    let image =
+        JxlImage::builder()
+            .read(Cursor::new(bytes))
+            .map_err(|e| JxlError::DecodeFailed {
+                message: e.to_string(),
+            })?;
 
     let frame = image.render_frame(0).map_err(|e| JxlError::DecodeFailed {
         message: e.to_string(),
