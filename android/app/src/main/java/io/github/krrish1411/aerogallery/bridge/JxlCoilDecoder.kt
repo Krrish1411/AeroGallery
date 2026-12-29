@@ -47,16 +47,16 @@ class JxlCoilDecoder(
             val buffered = source.source().peek()
             return try {
                 if (!buffered.request(2)) return false
-                val b0 = buffered.buffer.getByte(0).toInt() and 0xFF
-                val b1 = buffered.buffer.getByte(1).toInt() and 0xFF
+                val b0 = buffered.buffer[0].toInt() and 0xFF
+                val b1 = buffered.buffer[1].toInt() and 0xFF
                 // Naked JXL codestream signature: 0xFF 0x0A
                 if (b0 == 0xFF && b1 == 0x0A) return true
                 if (!buffered.request(12)) return false
                 // ISOBMFF JXL container signature
                 b0 == 0x00 && b1 == 0x00 &&
-                    (buffered.buffer.getByte(4).toInt() and 0xFF) == 0x4A &&
-                    (buffered.buffer.getByte(5).toInt() and 0xFF) == 0x58 &&
-                    (buffered.buffer.getByte(6).toInt() and 0xFF) == 0x4C
+                    (buffered.buffer[4].toInt() and 0xFF) == 0x4A &&
+                    (buffered.buffer[5].toInt() and 0xFF) == 0x58 &&
+                    (buffered.buffer[6].toInt() and 0xFF) == 0x4C
             } catch (_: Exception) {
                 false
             }

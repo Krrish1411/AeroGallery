@@ -9,8 +9,8 @@ use thiserror::Error;
 pub enum JxlError {
     #[error("Empty JXL input buffer")]
     EmptyInput,
-    #[error("Failed to decode JXL image: {message}")]
-    DecodeFailed { message: String },
+    #[error("Failed to decode JXL image: {detail}")]
+    DecodeFailed { detail: String },
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -65,11 +65,11 @@ pub fn decode_jxl_to_rgba(bytes: Vec<u8>) -> Result<DecodedImage, JxlError> {
         JxlImage::builder()
             .read(Cursor::new(bytes))
             .map_err(|e| JxlError::DecodeFailed {
-                message: e.to_string(),
+                detail: e.to_string(),
             })?;
 
     let frame = image.render_frame(0).map_err(|e| JxlError::DecodeFailed {
-        message: e.to_string(),
+        detail: e.to_string(),
     })?;
     let stream = frame.image_all_channels();
     let width = stream.width() as u32;

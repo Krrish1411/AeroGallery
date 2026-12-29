@@ -7,8 +7,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error, uniffi::Error)]
 pub enum ExifError {
-    #[error("Failed to parse EXIF header: {message}")]
-    ParseFailed { message: String },
+    #[error("Failed to parse EXIF header: {detail}")]
+    ParseFailed { detail: String },
     #[error("Unsupported or invalid image bytes")]
     InvalidImage,
 }
@@ -44,7 +44,7 @@ pub fn parse_exif_bytes(bytes: Vec<u8>) -> Result<MediaMetadata, ExifError> {
     let exif = Reader::new()
         .read_from_container(&mut cursor)
         .map_err(|e| ExifError::ParseFailed {
-            message: e.to_string(),
+            detail: e.to_string(),
         })?;
 
     let get_str = |tag: Tag| -> Option<String> {
