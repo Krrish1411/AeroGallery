@@ -2,6 +2,7 @@ package io.github.krrish1411.aerogallery.ui.tools
 
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,18 +45,30 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem as Media3Item
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import io.github.krrish1411.aerogallery.data.RingStreamCache
 import io.github.krrish1411.aerogallery.data.formatBytes
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * Zero-Trace Link & Public Google Drive Viewer (Phase 2 Task 2.6).
- * Uses a 50 MB circular purging cache and wipes all temp segments on close.
+ * Disables Coil disk/memory caching for images, streams video via Media3 ExoPlayer,
+ * and wipes all temp segments synchronously on close via uncancelled IO scope.
  */
+@OptIn(UnstableApi::class)
 @Composable
 fun LinkViewerScreen(
     onBack: () -> Unit,
@@ -68,13 +82,23 @@ fun LinkViewerScreen(
 
     var inputUrl by remember { mutableStateOf("") }
     var activeUrl by remember { mutableStateOf<String?>(null) }
+    var activeContentType by remember { mutableStateOf("") }
     var fallbackMessage by remember { mutableStateOf<String?>(null) }
     var probing by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose {
-            scope.launch { ringCache.purgeAll() }
+            CoroutineScope(Dispatchers.IO).launch {
+                ringCache.purgeAllBlocking()
+            }
         }
+    }
+
+    val isVideoStream = remember(activeUrl, activeContentType) {
+        val url = activeUrl.orEmpty().lowercase()
+        activeContentType.startsWith("video/") ||
+            url.endsWith(".mp4") || url.endsWith(".webm") ||
+            url.endsWith(".m3u8") || url.endsWith(".mkv") || url.endsWith(".mov")
     }
 
     Column(
@@ -127,10 +151,12 @@ fun LinkViewerScreen(
                         probing = true
                         fallbackMessage = null
                         activeUrl = null
+                        activeContentType = ""
                         scope.launch {
                             when (val result = ringCache.probeLinkAccessibility(inputUrl)) {
                                 is RingStreamCache.LinkProbeResult.Accessible -> {
                                     activeUrl = result.resolvedUrl
+                                    activeContentType = result.contentType
                                     onNotify("Link verified — streaming in zero-trace mode")
                                 }
 
@@ -166,9 +192,7 @@ fun LinkViewerScreen(
                     Spacer(Modifier.height(6.dp))
                     TextButton(onClick = {
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(inputUrl.trim()))) }
-                    }) {
-                        Text("Open in Browser")
-                    }
+                    }) { Text("Open in Browser") }
                 }
             }
 
@@ -181,12 +205,46 @@ fun LinkViewerScreen(
                         .background(AeroTokens.ViewerCanvas),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AsyncImage(
-                        model = url,
-                        contentDescription = "Remote media preview",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (isVideoStream) {
+                        val player = remember(url) {
+                            ExoPlayer.Builder(context).build().apply {
+                                setMediaItem(Media3Item.fromUri(url))
+                                prepare()
+                                playWhenReady = true
+                            }
+                        }
+                        LaunchedEffect(player) {
+                            while (true) {
+                                val segIdx = (player.currentPosition / 10_000L).toInt()
+                                ringCache.purgeBeforeSegment(segIdx)
+                                delay(5_000L)
+                            }
+                        }
+                        DisposableEffect(player) {
+                            onDispose {
+                                player.release()
+                                CoroutineScope(Dispatchers.IO).launch { ringCache.purgeAllBlocking() }
+                            }
+                        }
+                        AndroidView(
+                            factory = { ctx -> PlayerView(ctx).apply { this.player = player } },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        val zeroTraceRequest = remember(url) {
+                            ImageRequest.Builder(context)
+                                .data(url)
+                                .diskCachePolicy(CachePolicy.DISABLED)
+                                .memoryCachePolicy(CachePolicy.DISABLED)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = zeroTraceRequest,
+                            contentDescription = "Remote media preview",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
                 TextButton(onClick = {
                     scope.launch {

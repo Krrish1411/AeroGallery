@@ -61,6 +61,15 @@ class RingStreamCache(
         }
     }
 
+    suspend fun recordSegment(index: Int, file: File) = withContext(Dispatchers.IO) {
+        segments[index] = file
+        if (segments.size > 3) {
+            purgeBeforeSegment(index)
+        } else {
+            enforceCeiling()
+        }
+    }
+
     suspend fun purgeBeforeSegment(activeIndex: Int) = withContext(Dispatchers.IO) {
         val cutoff = activeIndex - 2
         val staleKeys = segments.keys.filter { it < cutoff }
@@ -70,10 +79,16 @@ class RingStreamCache(
         enforceCeiling()
     }
 
+    fun purgeAllBlocking() {
+        runCatching {
+            segments.clear()
+            ringDir.listFiles()?.forEach { it.deleteRecursively() }
+            _usedBytes.value = 0L
+        }
+    }
+
     suspend fun purgeAll() = withContext(Dispatchers.IO) {
-        segments.clear()
-        ringDir.listFiles()?.forEach { it.deleteRecursively() }
-        _usedBytes.value = 0L
+        purgeAllBlocking()
     }
 
     private fun enforceCeiling() {
