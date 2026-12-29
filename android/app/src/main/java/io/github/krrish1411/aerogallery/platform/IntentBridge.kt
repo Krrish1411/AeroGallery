@@ -57,7 +57,9 @@ object IntentBridge {
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val wm = WallpaperManager.getInstance(context)
-            val bmp = BitmapFactory.decodeFile(item.path) ?: return@withContext false
+            val bmp = context.contentResolver.openInputStream(item.contentUri)?.use { stream ->
+                BitmapFactory.decodeStream(stream)
+            } ?: BitmapFactory.decodeFile(item.path) ?: return@withContext false
             wm.setBitmap(bmp, null, true, flags)
             bmp.recycle()
             true

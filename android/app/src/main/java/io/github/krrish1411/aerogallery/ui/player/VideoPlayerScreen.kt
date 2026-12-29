@@ -1,11 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.player
 
 import android.app.Activity
-import android.content.Context
 import android.content.pm.ActivityInfo
-import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
-import android.media.MediaScannerConnection
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -61,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as Media3Item
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -69,11 +64,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * VLC-Grade Video Player (Media3 Hardware MediaCodec primary + lazy FFmpeg hook).
@@ -270,7 +262,7 @@ fun VideoPlayerScreen(
                 IconButton(onClick = { showTrimmer = true }) { Icon(Icons.Outlined.ContentCut, contentDescription = "Trim", tint = Color.White) }
                 IconButton(onClick = {
                     scope.launch {
-                        val saved = grabFrame(context, item.path, player.currentPosition * 1000L)
+                        val saved = grabFrameToGallery(context, item.path, player.currentPosition * 1000L)
                         if (saved != null) { onMediaSaved(); onNotify("Frame saved: ${saved.name}") } else onNotify("Frame grab failed")
                     }
                 }) { Icon(Icons.Outlined.CameraAlt, contentDescription = "Frame Grab", tint = Color.White) }
@@ -298,29 +290,4 @@ fun VideoPlayerScreen(
             onNotify(msg)
         })
     }
-}
-
-private fun subtitleMimeFromUri(uri: Uri): String {
-    val path = uri.lastPathSegment.orEmpty().lowercase()
-    return when {
-        path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
-        path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
-        else -> MimeTypes.APPLICATION_SUBRIP
-    }
-}
-
-private suspend fun grabFrame(context: Context, videoPath: String, positionUs: Long): File? = withContext(Dispatchers.IO) {
-    runCatching {
-        val retriever = MediaMetadataRetriever()
-        retriever.setDataSource(videoPath)
-        val bmp = retriever.getFrameAtTime(positionUs, MediaMetadataRetriever.OPTION_CLOSEST)
-        retriever.release()
-        bmp ?: return@withContext null
-        val src = File(videoPath)
-        val out = File(src.parentFile, "${src.nameWithoutExtension}_frame_${System.currentTimeMillis()}.png")
-        out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        bmp.recycle()
-        MediaScannerConnection.scanFile(context, arrayOf(out.absolutePath), arrayOf("image/png"), null)
-        out
-    }.getOrNull()
 }

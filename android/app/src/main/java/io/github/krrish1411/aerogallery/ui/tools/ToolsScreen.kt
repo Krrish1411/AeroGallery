@@ -71,6 +71,7 @@ fun ToolsScreen(
     onPurgeCache: () -> Unit,
     onOpenRecycleBin: () -> Unit,
     onOpenLinkViewer: () -> Unit,
+    onOpenProEditor: () -> Unit,
     onToolPlaceholder: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -159,6 +160,7 @@ fun ToolsScreen(
                         when (tile.id) {
                             "bin" -> onOpenRecycleBin()
                             "link" -> onOpenLinkViewer()
+                            "studio" -> onOpenProEditor()
                             else -> onToolPlaceholder(tile.title)
                         }
                     }

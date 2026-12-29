@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,13 +47,22 @@ fun EditorControlsDock(
     state: EditState,
     lutCatalog: List<LutPreset>,
     onCategoryChange: (EditorCategory) -> Unit,
-    onStateChange: (EditState) -> Unit,
+    onStatePreviewChange: (EditState) -> Unit,
+    onStateCommit: () -> Unit,
     onImportCubeClick: () -> Unit,
     onCopyRecipe: () -> Unit,
     onPasteRecipe: () -> Unit,
 ) {
     val colors = Aero.colors
     var selectedHslIdx by remember { mutableIntStateOf(0) }
+    var selectedLutCategory by remember { mutableStateOf("All") }
+
+    val lutCategories = remember(lutCatalog) {
+        listOf("All") + lutCatalog.map { it.category }.filter { it != "All" }.distinct()
+    }
+    val filteredLuts = remember(lutCatalog, selectedLutCategory) {
+        if (selectedLutCategory == "All") lutCatalog else lutCatalog.filter { it.category == selectedLutCategory || it.id == "none" }
+    }
 
     Column(
         modifier = Modifier
@@ -60,15 +70,32 @@ fun EditorControlsDock(
             .background(colors.bgSurface)
             .padding(top = 8.dp, bottom = 12.dp),
     ) {
-        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(118.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(142.dp)) {
             when (category) {
                 EditorCategory.FILTERS -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            lutCategories.forEach { catName ->
+                                val active = selectedLutCategory == catName
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+                                        .background(if (active) colors.accent else colors.bgSurfaceAlt)
+                                        .clickable { selectedLutCategory = catName }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(catName, style = MaterialTheme.typography.labelSmall, color = if (active) colors.onAccent else colors.textSecondary)
+                                }
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            lutCatalog.take(40).forEach { lut ->
+                            filteredLuts.forEach { lut ->
                                 val active = state.activeLutId == lut.id
                                 Box(
                                     modifier = Modifier
@@ -76,7 +103,7 @@ fun EditorControlsDock(
                                         .clip(RoundedCornerShape(AeroTokens.RadiusControl))
                                         .background(if (active) colors.accent else colors.bgSurfaceAlt)
                                         .border(1.dp, if (active) colors.accent else colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusControl))
-                                        .clickable { onStateChange(state.copy(activeLutId = lut.id)) }
+                                        .clickable { onStateCommit(); onStatePreviewChange(state.copy(activeLutId = lut.id)) }
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -92,26 +119,24 @@ fun EditorControlsDock(
                                     .clickable { onImportCubeClick() }
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center,
-                            ) {
-                                Text("Import .cube", style = MaterialTheme.typography.labelMedium, color = colors.accent)
-                            }
+                            ) { Text("Import .cube", style = MaterialTheme.typography.labelMedium, color = colors.accent) }
                         }
                         if (state.activeLutId != "none") {
-                            DetentSlider("LUT Intensity", state.lutIntensity, 0f..1f, 0f) {
-                                onStateChange(state.copy(lutIntensity = it))
+                            DetentSlider("LUT Intensity", state.lutIntensity, 0f..1f, 0f, onStateCommit) {
+                                onStatePreviewChange(state.copy(lutIntensity = it))
                             }
                         }
                     }
                 }
 
                 EditorCategory.LIGHT -> Column {
-                    DetentSlider("Exposure", state.exposure, -2f..2f, 0f) { onStateChange(state.copy(exposure = it)) }
-                    DetentSlider("Contrast", state.contrast, -1f..1f, 0f) { onStateChange(state.copy(contrast = it)) }
+                    DetentSlider("Exposure", state.exposure, -2f..2f, 0f, onStateCommit) { onStatePreviewChange(state.copy(exposure = it)) }
+                    DetentSlider("Contrast", state.contrast, -1f..1f, 0f, onStateCommit) { onStatePreviewChange(state.copy(contrast = it)) }
                 }
 
                 EditorCategory.COLOR -> Column {
-                    DetentSlider("Saturation", state.saturation, -1f..1f, 0f) { onStateChange(state.copy(saturation = it)) }
-                    DetentSlider("Warmth", state.temperature, -1f..1f, 0f) { onStateChange(state.copy(temperature = it)) }
+                    DetentSlider("Saturation", state.saturation, -1f..1f, 0f, onStateCommit) { onStatePreviewChange(state.copy(saturation = it)) }
+                    DetentSlider("Warmth", state.temperature, -1f..1f, 0f, onStateCommit) { onStatePreviewChange(state.copy(temperature = it)) }
                 }
 
                 EditorCategory.HSL -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -124,41 +149,42 @@ fun EditorControlsDock(
                                     .background(if (active) colors.accent else colors.bgSurfaceAlt)
                                     .clickable { selectedHslIdx = idx }
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
-                            ) {
-                                Text(band.label, style = MaterialTheme.typography.labelSmall, color = if (active) colors.onAccent else colors.textSecondary)
-                            }
+                            ) { Text(band.label, style = MaterialTheme.typography.labelSmall, color = if (active) colors.onAccent else colors.textSecondary) }
                         }
                     }
                     val currentBand = state.hslBands[selectedHslIdx]
-                    DetentSlider("Sat (${HslColor.entries[selectedHslIdx].label})", currentBand.saturation, -1f..1f, 0f) { newVal ->
+                    DetentSlider("Sat (${HslColor.entries[selectedHslIdx].label})", currentBand.saturation, -1f..1f, 0f, onStateCommit) { newVal ->
                         val updated = state.hslBands.toMutableList()
                         updated[selectedHslIdx] = currentBand.copy(saturation = newVal)
-                        onStateChange(state.copy(hslBands = updated))
+                        onStatePreviewChange(state.copy(hslBands = updated))
                     }
                 }
 
                 EditorCategory.CURVES -> Column {
-                    DetentSlider("Shadows Lift", state.shadows, -1f..1f, 0f) { onStateChange(state.copy(shadows = it)) }
-                    DetentSlider("Highlights", state.highlights, -1f..1f, 0f) { onStateChange(state.copy(highlights = it)) }
+                    DetentSlider("Shadows Lift", state.shadows, -1f..1f, 0f, onStateCommit) { onStatePreviewChange(state.copy(shadows = it)) }
+                    DetentSlider("Highlights", state.highlights, -1f..1f, 0f, onStateCommit) { onStatePreviewChange(state.copy(highlights = it)) }
                 }
 
-                EditorCategory.TOOLS -> Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    ToolActionChip("Copy Edits", onCopyRecipe, Modifier.weight(1f))
-                    ToolActionChip("Paste Edits", onPasteRecipe, Modifier.weight(1f))
+                EditorCategory.TOOLS -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ToolActionChip("Rotate 90°", { onStateCommit(); onStatePreviewChange(state.copy(rotationDegrees = (state.rotationDegrees + 90f) % 360f)) }, Modifier.weight(1f))
+                        ToolActionChip("Flip H", { onStateCommit(); onStatePreviewChange(state.copy(flipHorizontal = !state.flipHorizontal)) }, Modifier.weight(1f))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ToolActionChip("Copy Edits", onCopyRecipe, Modifier.weight(1f))
+                        ToolActionChip("Paste Edits", onPasteRecipe, Modifier.weight(1f))
+                    }
                 }
 
                 EditorCategory.FRAME -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("EXIF Gallery Frame", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
-                        Switch(checked = state.frameEnabled, onCheckedChange = { onStateChange(state.copy(frameEnabled = it)) })
+                        Switch(checked = state.frameEnabled, onCheckedChange = { onStateCommit(); onStatePreviewChange(state.copy(frameEnabled = it)) })
                     }
                     if (state.frameEnabled) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Dark Frame Theme", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
-                            Switch(checked = state.frameDarkTheme, onCheckedChange = { onStateChange(state.copy(frameDarkTheme = it)) })
+                            Switch(checked = state.frameDarkTheme, onCheckedChange = { onStateCommit(); onStatePreviewChange(state.copy(frameDarkTheme = it)) })
                         }
                     }
                 }
@@ -168,10 +194,7 @@ fun EditorControlsDock(
         Spacer(Modifier.height(6.dp))
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             EditorCategory.entries.forEach { cat ->
@@ -202,6 +225,7 @@ private fun DetentSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     detent: Float,
+    onCommit: () -> Unit,
     onChange: (Float) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -216,11 +240,10 @@ private fun DetentSlider(
                 val snapped = if (abs(raw - detent) < 0.04f) {
                     if (abs(value - detent) >= 0.04f) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     detent
-                } else {
-                    raw
-                }
+                } else raw
                 onChange(snapped)
             },
+            onValueChangeFinished = onCommit,
             valueRange = range,
         )
     }
@@ -236,7 +259,5 @@ private fun ToolActionChip(label: String, onClick: () -> Unit, modifier: Modifie
             .border(1.dp, Aero.colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = Aero.colors.textPrimary)
-    }
+    ) { Text(label, style = MaterialTheme.typography.labelLarge, color = Aero.colors.textPrimary) }
 }

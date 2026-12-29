@@ -57,6 +57,8 @@ data class EditState(
     val lutIntensity: Float = 1f,
     val frameEnabled: Boolean = false,
     val frameDarkTheme: Boolean = false,
+    val rotationDegrees: Float = 0f,
+    val flipHorizontal: Boolean = false,
     val hslBands: List<HslBand> = List(8) { HslBand() },
     val lumaCurve: List<Float> = listOf(0f, 0.25f, 0.5f, 0.75f, 1f),
 ) {
@@ -85,6 +87,8 @@ data class EditState(
         obj.put("lutIntensity", lutIntensity)
         obj.put("frameEnabled", frameEnabled)
         obj.put("frameDarkTheme", frameDarkTheme)
+        obj.put("rotationDegrees", rotationDegrees)
+        obj.put("flipHorizontal", flipHorizontal)
         val hslArr = JSONArray()
         hslBands.forEach {
             hslArr.put(JSONObject().put("h", it.hue).put("s", it.saturation).put("l", it.luminance))
@@ -146,6 +150,8 @@ data class EditState(
                 lutIntensity = o.optDouble("lutIntensity", 1.0).toFloat(),
                 frameEnabled = o.optBoolean("frameEnabled", false),
                 frameDarkTheme = o.optBoolean("frameDarkTheme", false),
+                rotationDegrees = o.optDouble("rotationDegrees", 0.0).toFloat(),
+                flipHorizontal = o.optBoolean("flipHorizontal", false),
                 hslBands = bands,
                 lumaCurve = curve,
             )

@@ -160,6 +160,7 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
                                 refreshMedia()
                             }
                         },
+                        onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                         onDelete = { item ->
                             scope.launch {
                                 val moved = app.mediaRepository.moveToRecycleBin(item)
@@ -210,6 +211,14 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
                     onShareSelected = { shareTargets = it },
                     onOpenRecycleBin = { showRecycleBin = true },
                     onOpenLinkViewer = { showLinkViewer = true },
+                    onOpenProEditor = {
+                        val newestPhoto = mediaItems.firstOrNull { !it.isVideo }
+                        if (newestPhoto != null) {
+                            editorTarget = newestPhoto
+                        } else {
+                            scope.launch { snackbarHostState.showSnackbar("No photos found to edit") }
+                        }
+                    },
                 )
             }
 

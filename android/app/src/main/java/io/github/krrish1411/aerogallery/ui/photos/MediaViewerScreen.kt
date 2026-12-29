@@ -26,7 +26,10 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,18 +47,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import io.github.krrish1411.aerogallery.AeroGalleryApp
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.platform.IntentBridge
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Fullscreen Universal Media Viewer (DESIGN.md Section 6 & Phase 1 Task 1.7).
- * Pitch-black canvas, standard horizontal paging (zero destructive swipe triggers),
- * drag-down-to-dismiss, swipe-up for Info Sheet.
+ * Fullscreen Universal Media Viewer (DESIGN.md Section 6 & Phase 1 Task 1.7 + Phase 2 IntentBridge).
  */
 @Composable
 fun MediaViewerScreen(
@@ -66,15 +72,19 @@ fun MediaViewerScreen(
     onOpenInfo: (MediaItem) -> Unit,
     onToggleFavorite: (MediaItem) -> Unit,
     onDelete: (MediaItem) -> Unit,
+    onNotify: (String) -> Unit = {},
 ) {
     if (items.isEmpty()) {
         onBack()
         return
     }
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val safeStart = initialIndex.coerceIn(0, items.lastIndex)
     val pagerState = rememberPagerState(initialPage = safeStart, pageCount = { items.size })
     var chromeVisible by remember { mutableStateOf(true) }
+    var menuExpanded by remember { mutableStateOf(false) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
     val currentItem = items[pagerState.currentPage]
@@ -85,9 +95,7 @@ fun MediaViewerScreen(
             .background(AeroTokens.ViewerCanvas)
             .pointerInput(currentItem.id) {
                 detectVerticalDragGestures(
-                    onVerticalDrag = { _, delta ->
-                        dragOffsetY = (dragOffsetY + delta).coerceIn(-220f, 360f)
-                    },
+                    onVerticalDrag = { _, delta -> dragOffsetY = (dragOffsetY + delta).coerceIn(-220f, 360f) },
                     onDragEnd = {
                         when {
                             dragOffsetY > 180f -> onBack()
@@ -101,57 +109,60 @@ fun MediaViewerScreen(
     ) {
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier
-                .fillMaxSize()
-                .offset { IntOffset(0, dragOffsetY.coerceAtLeast(0f).roundToInt()) },
+            modifier = Modifier.fillMaxSize().offset { IntOffset(0, dragOffsetY.coerceAtLeast(0f).roundToInt()) },
         ) { page ->
             val media = items[page]
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = { chromeVisible = !chromeVisible })
-                    },
+                modifier = Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { chromeVisible = !chromeVisible }) },
                 contentAlignment = Alignment.Center,
             ) {
-                AsyncImage(
-                    model = media.contentUri,
-                    contentDescription = media.displayName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                AsyncImage(model = media.contentUri, contentDescription = media.displayName, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             }
         }
 
-        AnimatedVisibility(
-            visible = chromeVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
+        AnimatedVisibility(visible = chromeVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Color.White,
-                    )
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color.White) }
+                Text(currentItem.displayName, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = Color.White)
+                    }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Open in External Editor") },
+                            onClick = {
+                                menuExpanded = false
+                                scope.launch {
+                                    val app = context.applicationContext as AeroGalleryApp
+                                    val ok = IntentBridge.openInExternalEditor(context, currentItem, app.cacheManager)
+                                    if (!ok) onNotify("No external editor found")
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Set as Wallpaper") },
+                            onClick = {
+                                menuExpanded = false
+                                scope.launch {
+                                    val ok = IntentBridge.setAsWallpaper(context, currentItem)
+                                    onNotify(if (ok) "Wallpaper updated" else "Could not set wallpaper")
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Use As...") },
+                            onClick = {
+                                menuExpanded = false
+                                val ok = IntentBridge.openUseAsChooser(context, currentItem)
+                                if (!ok) onNotify("No app available for this action")
+                            },
+                        )
+                    }
                 }
-                Text(
-                    text = currentItem.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
             }
         }
 
@@ -159,16 +170,10 @@ fun MediaViewerScreen(
             visible = chromeVisible,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 20.dp),
         ) {
             Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                    .background(Color(0xE6141418))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.clip(RoundedCornerShape(AeroTokens.RadiusPill)).background(Color(0xE6141418)).padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -180,11 +185,7 @@ fun MediaViewerScreen(
                     description = "Favorite",
                     tint = if (currentItem.isFavorite) Color(0xFFF87171) else Color.White,
                 ) { onToggleFavorite(currentItem) }
-                ViewerPillButton(
-                    icon = Icons.Outlined.DeleteOutline,
-                    description = "Delete",
-                    tint = Color(0xFFF87171),
-                ) { onDelete(currentItem) }
+                ViewerPillButton(icon = Icons.Outlined.DeleteOutline, description = "Delete", tint = Color(0xFFF87171)) { onDelete(currentItem) }
             }
         }
     }

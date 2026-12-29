@@ -46,15 +46,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge
+import io.github.krrish1411.aerogallery.bridge.AeroRustBridge.ParsedMediaMetadata
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge.RgbHistogram
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.ui.components.SvgHistogramChart
 import io.github.krrish1411.aerogallery.ui.editor.engine.AeroShaderPipeline
+import io.github.krrish1411.aerogallery.ui.editor.engine.CubeLutData
 import io.github.krrish1411.aerogallery.ui.editor.engine.CubeLutParser
 import io.github.krrish1411.aerogallery.ui.editor.engine.EditState
 import io.github.krrish1411.aerogallery.ui.editor.engine.EditorCategory
 import io.github.krrish1411.aerogallery.ui.editor.engine.TiledFullResExporter
 import io.github.krrish1411.aerogallery.ui.editor.tools.EditRecipeClipboard
+import io.github.krrish1411.aerogallery.ui.editor.tools.ExifFrameRenderer
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +67,8 @@ import java.io.File
 
 /**
  * Aero Way Pro GPU Photo Editor (Phase 2 Task 2.2).
- * Runs live preview on screen-sized proxy texture (< 25 MB RAM); saves as copy by default.
+ * Supports all 108 LUTs, custom `.cube` LUTs, rotation/flip, live EXIF frame preview,
+ * capped undo/redo (30 entries), and OOM-safe export.
  */
 @Composable
 fun PhotoEditorScreen(
@@ -80,6 +84,8 @@ fun PhotoEditorScreen(
     val lutCatalog = remember { CubeLutParser.loadCatalog(context) }
     var proxyBitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     var previewBitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
+    var metadata by remember(item.id) { mutableStateOf<ParsedMediaMetadata?>(null) }
+    var customCubeLut by remember(item.id) { mutableStateOf<CubeLutData?>(null) }
     var histogram by remember(item.id) { mutableStateOf<RgbHistogram?>(null) }
     var showHistogram by remember { mutableStateOf(false) }
     var showOriginal by remember { mutableStateOf(false) }
@@ -90,17 +96,30 @@ fun PhotoEditorScreen(
     val redoStack = remember { mutableStateListOf<EditState>() }
     var editState by remember { mutableStateOf(EditState()) }
 
+    val pushUndoSnapshot: () -> Unit = {
+        while (undoStack.size >= 30) undoStack.removeAt(0)
+        undoStack.add(editState)
+        redoStack.clear()
+    }
+
     val cubePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val parsed = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { CubeLutParser.parseCube(it) }
             }.getOrNull()
-            onNotify(if (parsed != null) "Imported LUT: ${parsed.title}" else "Invalid .cube LUT file")
+            if (parsed != null) {
+                pushUndoSnapshot()
+                customCubeLut = parsed
+                onNotify("Applied LUT: ${parsed.title}")
+            } else {
+                onNotify("Invalid .cube LUT file")
+            }
         }
     }
 
     LaunchedEffect(item.id) {
         withContext(Dispatchers.IO) {
+            metadata = AeroRustBridge.parseExifMetadata(item.path)
             val raw = BitmapFactory.decodeFile(item.path) ?: return@withContext
             val proxy = AeroShaderPipeline.createProxyBitmap(raw)
             if (proxy !== raw) raw.recycle()
@@ -110,20 +129,22 @@ fun PhotoEditorScreen(
         }
     }
 
-    LaunchedEffect(editState, proxyBitmap) {
+    LaunchedEffect(editState, proxyBitmap, customCubeLut, metadata, showHistogram) {
         val proxy = proxyBitmap ?: return@LaunchedEffect
         val lut = lutCatalog.firstOrNull { it.id == editState.activeLutId }
+        val meta = metadata
         withContext(Dispatchers.Default) {
-            val rendered = AeroShaderPipeline.applyPreviewToBitmap(proxy, editState, lut)
-            previewBitmap = rendered
-            if (showHistogram) histogram = AeroRustBridge.computeHistogram(rendered)
+            val rendered = AeroShaderPipeline.applyPreviewToBitmap(proxy, editState, lut, customCubeLut)
+            val display = if (editState.frameEnabled && meta != null) {
+                val framed = ExifFrameRenderer.renderFrame(rendered, meta, editState.frameDarkTheme)
+                if (framed !== rendered) rendered.recycle()
+                framed
+            } else {
+                rendered
+            }
+            previewBitmap = display
+            if (showHistogram) histogram = AeroRustBridge.computeHistogram(display)
         }
-    }
-
-    val applyEdit: (EditState) -> Unit = { next ->
-        undoStack.add(editState)
-        redoStack.clear()
-        editState = next
     }
 
     Column(
@@ -138,22 +159,16 @@ fun PhotoEditorScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color.White)
-            }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color.White) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(enabled = undoStack.isNotEmpty(), onClick = {
                     redoStack.add(editState)
                     editState = undoStack.removeAt(undoStack.lastIndex)
-                }) {
-                    Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = if (undoStack.isNotEmpty()) Color.White else Color.Gray)
-                }
+                }) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = if (undoStack.isNotEmpty()) Color.White else Color.Gray) }
                 IconButton(enabled = redoStack.isNotEmpty(), onClick = {
                     undoStack.add(editState)
                     editState = redoStack.removeAt(redoStack.lastIndex)
-                }) {
-                    Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo", tint = if (redoStack.isNotEmpty()) Color.White else Color.Gray)
-                }
+                }) { Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo", tint = if (redoStack.isNotEmpty()) Color.White else Color.Gray) }
                 IconButton(onClick = { showHistogram = !showHistogram }) {
                     Icon(Icons.Outlined.BarChart, contentDescription = "Histogram", tint = if (showHistogram) colors.accent else Color.White)
                 }
@@ -165,14 +180,20 @@ fun PhotoEditorScreen(
                         saving = true
                         scope.launch {
                             val lut = lutCatalog.firstOrNull { it.id == editState.activeLutId }
-                            val saved = TiledFullResExporter.exportCopy(File(item.path), editState, lut, overwriteOriginal = false)
+                            val saved = TiledFullResExporter.exportCopy(
+                                context = context,
+                                sourceFile = File(item.path),
+                                state = editState,
+                                lutPreset = lut,
+                                customCube = customCubeLut,
+                                metadata = metadata,
+                                overwriteOriginal = false,
+                            )
                             saving = false
                             if (saved != null) onSaved("Saved copy: ${saved.name}") else onNotify("Export failed")
                         }
                     },
-                ) {
-                    Text(if (saving) "Saving..." else "Save Copy")
-                }
+                ) { Text(if (saving) "Saving..." else "Save Copy") }
             }
         }
 
@@ -181,42 +202,23 @@ fun PhotoEditorScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            showOriginal = true
-                            tryAwaitRelease()
-                            showOriginal = false
-                        },
-                    )
+                    detectTapGestures(onPress = { showOriginal = true; tryAwaitRelease(); showOriginal = false })
                 },
             contentAlignment = Alignment.Center,
         ) {
             val displayBmp = if (showOriginal) proxyBitmap else previewBitmap
             if (displayBmp != null) {
-                Image(
-                    bitmap = displayBmp.asImageBitmap(),
-                    contentDescription = item.displayName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                Image(bitmap = displayBmp.asImageBitmap(), contentDescription = item.displayName, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             }
             if (showOriginal) {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 12.dp)
-                        .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                        .background(Color.Black.copy(alpha = 0.7f))
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+                        .clip(RoundedCornerShape(AeroTokens.RadiusPill)).background(Color.Black.copy(alpha = 0.7f))
                         .padding(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Text("BEFORE", style = MaterialTheme.typography.labelSmall, color = Color.White)
-                }
+                ) { Text("BEFORE", style = MaterialTheme.typography.labelSmall, color = Color.White) }
             }
             if (showHistogram) {
-                SvgHistogramChart(
-                    histogram = histogram,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
-                )
+                SvgHistogramChart(histogram = histogram, modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp))
             }
         }
 
@@ -225,16 +227,15 @@ fun PhotoEditorScreen(
             state = editState,
             lutCatalog = lutCatalog,
             onCategoryChange = { category = it },
-            onStateChange = applyEdit,
+            onStatePreviewChange = { editState = it },
+            onStateCommit = pushUndoSnapshot,
             onImportCubeClick = { cubePicker.launch(arrayOf("*/*")) },
-            onCopyRecipe = {
-                EditRecipeClipboard.copy(context, editState)
-                onNotify("Edit recipe copied")
-            },
+            onCopyRecipe = { EditRecipeClipboard.copy(context, editState); onNotify("Edit recipe copied") },
             onPasteRecipe = {
                 val pasted = EditRecipeClipboard.paste(context)
                 if (pasted != null) {
-                    applyEdit(pasted)
+                    pushUndoSnapshot()
+                    editState = pasted
                     onNotify("Edit recipe applied")
                 } else {
                     onNotify("No edit recipe in clipboard")

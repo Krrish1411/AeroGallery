@@ -39,6 +39,7 @@ fun AeroGalleryTabsScaffold(
     onShareSelected: (List<MediaItem>) -> Unit,
     onOpenRecycleBin: () -> Unit,
     onOpenLinkViewer: () -> Unit,
+    onOpenProEditor: () -> Unit,
 ) {
     Scaffold(
         bottomBar = {
@@ -99,6 +100,7 @@ fun AeroGalleryTabsScaffold(
                     },
                     onOpenRecycleBin = onOpenRecycleBin,
                     onOpenLinkViewer = onOpenLinkViewer,
+                    onOpenProEditor = onOpenProEditor,
                     onToolPlaceholder = { title ->
                         scope.launch { snackbarHostState.showSnackbar("$title arrives in a later phase") }
                     },
