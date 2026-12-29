@@ -7,16 +7,24 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import io.github.krrish1411.aerogallery.BuildConfig
 import io.github.krrish1411.aerogallery.data.AeroUserSettings
+import io.github.krrish1411.aerogallery.data.AppStatusClient
+import io.github.krrish1411.aerogallery.data.AppStatusPayload
 import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
 import io.github.krrish1411.aerogallery.ui.albums.AlbumsScreen
 import io.github.krrish1411.aerogallery.ui.components.AeroBottomBar
 import io.github.krrish1411.aerogallery.ui.components.AeroTab
+import io.github.krrish1411.aerogallery.ui.components.UpdateNoticeModal
 import io.github.krrish1411.aerogallery.ui.photos.PhotosScreen
 import io.github.krrish1411.aerogallery.ui.settings.SettingsScreen
 import io.github.krrish1411.aerogallery.ui.tools.ToolsScreen
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -43,6 +51,8 @@ fun AeroGalleryTabsScaffold(
     onOpenTool: (String) -> Unit,
     onOpenVault: () -> Unit,
 ) {
+    var updateModalPayload by remember { mutableStateOf<AppStatusPayload?>(null) }
+
     Scaffold(
         bottomBar = {
             AeroBottomBar(
@@ -127,8 +137,31 @@ fun AeroGalleryTabsScaffold(
                     onStripExifChange = { scope.launch { app.preferences.setStripExifOnShare(it) } },
                     onShowNoMediaChange = { scope.launch { app.preferences.setShowNoMediaFolders(it) } },
                     onRecycleBinDaysChange = { scope.launch { app.preferences.setRecycleBinDays(it) } },
+                    onCheckUpdates = {
+                        scope.launch {
+                            AppStatusClient.fetchStatus()
+                                .onSuccess { payload ->
+                                    if (payload.latestVersionCode > BuildConfig.VERSION_CODE || payload.notice?.active == true) {
+                                        updateModalPayload = payload
+                                    } else {
+                                        snackbarHostState.showSnackbar("You're on the latest version (v${BuildConfig.VERSION_NAME})")
+                                    }
+                                }
+                                .onFailure {
+                                    snackbarHostState.showSnackbar("Offline — unable to check updates right now")
+                                }
+                        }
+                    },
                 )
             }
         }
+    }
+
+    updateModalPayload?.let { payload ->
+        UpdateNoticeModal(
+            status = payload,
+            isUpdateAvailable = payload.latestVersionCode > BuildConfig.VERSION_CODE,
+            onDismiss = { updateModalPayload = null },
+        )
     }
 }

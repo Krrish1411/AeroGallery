@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.krrish1411.aerogallery"
         minSdk = 30
         targetSdk = 35
-        versionCode = 10003
-        versionName = "1.0.0-alpha.3"
+        versionCode = 10100
+        versionName = "1.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -126,6 +126,9 @@ dependencies {
 
     // Biometrics (Phase 3 — strict BIOMETRIC_STRONG only)
     implementation("androidx.biometric:biometric:1.1.0")
+
+    // Idle/Charging WorkManager for optional People Add-on (Phase 4)
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     // UniFFI / JNA bridge to Rust aero-gallery-core
     implementation("net.java.dev.jna:jna:5.14.0@aar")

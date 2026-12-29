@@ -58,6 +58,7 @@ fun SettingsScreen(
     onStripExifChange: (Boolean) -> Unit,
     onShowNoMediaChange: (Boolean) -> Unit,
     onRecycleBinDaysChange: (Int) -> Unit,
+    onCheckUpdates: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
@@ -195,6 +196,14 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary,
             )
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = onCheckUpdates,
+                shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+            ) {
+                Text("Check for Updates")
+            }
         }
 
         Spacer(Modifier.height(16.dp))

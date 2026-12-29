@@ -4,6 +4,7 @@
 pub mod exif;
 pub mod hash;
 pub mod jxl;
+pub mod people;
 pub mod vault;
 
 uniffi::setup_scaffolding!();

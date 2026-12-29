@@ -22,6 +22,10 @@
 -keep @androidx.room.Entity class *
 -dontwarn androidx.room.paging.**
 
+# WorkManager & People add-on workers
+-keep class androidx.work.** { *; }
+-keep class io.github.krrish1411.aerogallery.data.people.** { *; }
+
 # Keep Kotlin coroutines metadata
 -dontwarn kotlinx.coroutines.**
 -dontwarn java.awt.**
