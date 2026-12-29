@@ -115,6 +115,14 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-video:3.0.4")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
 
+    // Media3 Hardware Video Engine & Transformer (Phase 2)
+    val media3Version = "1.5.0"
+    implementation("androidx.media3:media3-exoplayer:$media3Version")
+    implementation("androidx.media3:media3-ui:$media3Version")
+    implementation("androidx.media3:media3-session:$media3Version")
+    implementation("androidx.media3:media3-transformer:$media3Version")
+    implementation("androidx.media3:media3-common:$media3Version")
+
     // UniFFI / JNA bridge to Rust aero-gallery-core
     implementation("net.java.dev.jna:jna:5.14.0@aar")
 

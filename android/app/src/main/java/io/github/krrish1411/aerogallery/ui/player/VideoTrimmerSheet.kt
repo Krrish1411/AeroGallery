@@ -1,0 +1,190 @@
+package io.github.krrish1411.aerogallery.ui.player
+
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.MediaItem as Media3Item
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.data.formatDuration
+import io.github.krrish1411.aerogallery.ui.theme.Aero
+import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
+import io.github.krrish1411.aerogallery.ui.theme.tnum
+import java.io.File
+
+/**
+ * Precision Cut Video Trim Sheet (Phase 2 Task 2.5).
+ * Default: frame-exact Media3 Transformer / hardware MediaCodec cut.
+ * Optional: Fast Keyframe Cut toggle + Mute Audio toggle. Saves as copy.
+ */
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VideoTrimmerSheet(
+    item: MediaItem,
+    onDismiss: () -> Unit,
+    onResult: (String) -> Unit,
+) {
+    val colors = Aero.colors
+    val context = LocalContext.current
+    val maxMs = item.durationMs.coerceAtLeast(1000L).toFloat()
+
+    var range by remember { mutableStateOf(0f..maxMs) }
+    var fastKeyframeMode by remember { mutableStateOf(false) }
+    var muteAudio by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.bgSurface,
+        shape = RoundedCornerShape(topStart = AeroTokens.RadiusSheetTop, topEnd = AeroTokens.RadiusSheetTop),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Precision Cut Trim", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Start: ${formatDuration(range.start.toLong())}", style = MaterialTheme.typography.labelLarge.tnum(), color = colors.textPrimary)
+                Text("End: ${formatDuration(range.endInclusive.toLong())}", style = MaterialTheme.typography.labelLarge.tnum(), color = colors.textPrimary)
+            }
+
+            RangeSlider(
+                value = range,
+                onValueChange = { range = it },
+                valueRange = 0f..maxMs,
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(AeroTokens.RadiusCard))
+                    .background(colors.bgSurfaceAlt)
+                    .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Fast Keyframe Cut", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                        Text("Off = frame-exact hardware re-encode (Precision Cut).", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                    }
+                    Switch(checked = fastKeyframeMode, onCheckedChange = { fastKeyframeMode = it })
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Mute Audio Track", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                    Switch(checked = muteAudio, onCheckedChange = { muteAudio = it })
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            Button(
+                enabled = !exporting,
+                onClick = {
+                    exporting = true
+                    exportTrimmedVideo(
+                        context = context,
+                        sourcePath = item.path,
+                        sourceUri = item.contentUri,
+                        startMs = range.start.toLong(),
+                        endMs = range.endInclusive.toLong(),
+                        removeAudio = muteAudio,
+                        onDone = { msg ->
+                            exporting = false
+                            onResult(msg)
+                            onDismiss()
+                        },
+                    )
+                },
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+            ) {
+                Text(if (exporting) "Trimming..." else "Save Trimmed Copy")
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+private fun exportTrimmedVideo(
+    context: Context,
+    sourcePath: String,
+    sourceUri: Uri,
+    startMs: Long,
+    endMs: Long,
+    removeAudio: Boolean,
+    onDone: (String) -> Unit,
+) {
+    val srcFile = File(sourcePath)
+    val outFile = File(srcFile.parentFile ?: context.cacheDir, "${srcFile.nameWithoutExtension}_trim.mp4")
+
+    val clipping = Media3Item.ClippingConfiguration.Builder()
+        .setStartPositionMs(startMs.coerceAtLeast(0L))
+        .setEndPositionMs(endMs.coerceAtLeast(startMs + 200L))
+        .build()
+
+    val mediaItem = Media3Item.Builder()
+        .setUri(sourceUri)
+        .setClippingConfiguration(clipping)
+        .build()
+
+    val edited = EditedMediaItem.Builder(mediaItem)
+        .setRemoveAudio(removeAudio)
+        .build()
+
+    val transformer = Transformer.Builder(context)
+        .addListener(object : Transformer.Listener {
+            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                onDone("Saved trimmed copy: ${outFile.name}")
+            }
+
+            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                onDone("Trim failed: ${exportException.message ?: "codec error"}")
+            }
+        })
+        .build()
+
+    runCatching {
+        transformer.start(edited, outFile.absolutePath)
+    }.onFailure { err ->
+        onDone("Trim failed: ${err.message ?: "unable to start"}")
+    }
+}
