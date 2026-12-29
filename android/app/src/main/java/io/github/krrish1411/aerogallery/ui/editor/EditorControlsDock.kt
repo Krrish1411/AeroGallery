@@ -1,0 +1,242 @@
+package io.github.krrish1411.aerogallery.ui.editor
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.krrish1411.aerogallery.ui.editor.engine.EditState
+import io.github.krrish1411.aerogallery.ui.editor.engine.EditorCategory
+import io.github.krrish1411.aerogallery.ui.editor.engine.HslColor
+import io.github.krrish1411.aerogallery.ui.editor.engine.LutPreset
+import io.github.krrish1411.aerogallery.ui.theme.Aero
+import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
+import io.github.krrish1411.aerogallery.ui.theme.tnum
+import kotlin.math.abs
+
+@Composable
+fun EditorControlsDock(
+    category: EditorCategory,
+    state: EditState,
+    lutCatalog: List<LutPreset>,
+    onCategoryChange: (EditorCategory) -> Unit,
+    onStateChange: (EditState) -> Unit,
+    onImportCubeClick: () -> Unit,
+    onCopyRecipe: () -> Unit,
+    onPasteRecipe: () -> Unit,
+) {
+    val colors = Aero.colors
+    var selectedHslIdx by remember { mutableIntStateOf(0) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.bgSurface)
+            .padding(top = 8.dp, bottom = 12.dp),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(118.dp)) {
+            when (category) {
+                EditorCategory.FILTERS -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            lutCatalog.take(40).forEach { lut ->
+                                val active = state.activeLutId == lut.id
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 40.dp)
+                                        .clip(RoundedCornerShape(AeroTokens.RadiusControl))
+                                        .background(if (active) colors.accent else colors.bgSurfaceAlt)
+                                        .border(1.dp, if (active) colors.accent else colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusControl))
+                                        .clickable { onStateChange(state.copy(activeLutId = lut.id)) }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(lut.name, style = MaterialTheme.typography.labelMedium, color = if (active) colors.onAccent else colors.textPrimary)
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 40.dp)
+                                    .clip(RoundedCornerShape(AeroTokens.RadiusControl))
+                                    .background(colors.bgSurfaceAlt)
+                                    .border(1.dp, colors.accent, RoundedCornerShape(AeroTokens.RadiusControl))
+                                    .clickable { onImportCubeClick() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("Import .cube", style = MaterialTheme.typography.labelMedium, color = colors.accent)
+                            }
+                        }
+                        if (state.activeLutId != "none") {
+                            DetentSlider("LUT Intensity", state.lutIntensity, 0f..1f, 0f) {
+                                onStateChange(state.copy(lutIntensity = it))
+                            }
+                        }
+                    }
+                }
+
+                EditorCategory.LIGHT -> Column {
+                    DetentSlider("Exposure", state.exposure, -2f..2f, 0f) { onStateChange(state.copy(exposure = it)) }
+                    DetentSlider("Contrast", state.contrast, -1f..1f, 0f) { onStateChange(state.copy(contrast = it)) }
+                }
+
+                EditorCategory.COLOR -> Column {
+                    DetentSlider("Saturation", state.saturation, -1f..1f, 0f) { onStateChange(state.copy(saturation = it)) }
+                    DetentSlider("Warmth", state.temperature, -1f..1f, 0f) { onStateChange(state.copy(temperature = it)) }
+                }
+
+                EditorCategory.HSL -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HslColor.entries.forEachIndexed { idx, band ->
+                            val active = idx == selectedHslIdx
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+                                    .background(if (active) colors.accent else colors.bgSurfaceAlt)
+                                    .clickable { selectedHslIdx = idx }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                Text(band.label, style = MaterialTheme.typography.labelSmall, color = if (active) colors.onAccent else colors.textSecondary)
+                            }
+                        }
+                    }
+                    val currentBand = state.hslBands[selectedHslIdx]
+                    DetentSlider("Sat (${HslColor.entries[selectedHslIdx].label})", currentBand.saturation, -1f..1f, 0f) { newVal ->
+                        val updated = state.hslBands.toMutableList()
+                        updated[selectedHslIdx] = currentBand.copy(saturation = newVal)
+                        onStateChange(state.copy(hslBands = updated))
+                    }
+                }
+
+                EditorCategory.CURVES -> Column {
+                    DetentSlider("Shadows Lift", state.shadows, -1f..1f, 0f) { onStateChange(state.copy(shadows = it)) }
+                    DetentSlider("Highlights", state.highlights, -1f..1f, 0f) { onStateChange(state.copy(highlights = it)) }
+                }
+
+                EditorCategory.TOOLS -> Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ToolActionChip("Copy Edits", onCopyRecipe, Modifier.weight(1f))
+                    ToolActionChip("Paste Edits", onPasteRecipe, Modifier.weight(1f))
+                }
+
+                EditorCategory.FRAME -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("EXIF Gallery Frame", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                        Switch(checked = state.frameEnabled, onCheckedChange = { onStateChange(state.copy(frameEnabled = it)) })
+                    }
+                    if (state.frameEnabled) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Dark Frame Theme", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                            Switch(checked = state.frameDarkTheme, onCheckedChange = { onStateChange(state.copy(frameDarkTheme = it)) })
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            EditorCategory.entries.forEach { cat ->
+                val selected = cat == category
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
+                        .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+                        .background(if (selected) colors.bgSurfaceAlt else colors.bgSurface)
+                        .clickable { onCategoryChange(cat) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = cat.label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+                        color = if (selected) colors.accent else colors.textSecondary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetentSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    detent: Float,
+    onChange: (Float) -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = Aero.colors.textSecondary)
+            Text("%.2f".format(value), style = MaterialTheme.typography.labelMedium.tnum(), color = Aero.colors.textPrimary)
+        }
+        Slider(
+            value = value,
+            onValueChange = { raw ->
+                val snapped = if (abs(raw - detent) < 0.04f) {
+                    if (abs(value - detent) >= 0.04f) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    detent
+                } else {
+                    raw
+                }
+                onChange(snapped)
+            },
+            valueRange = range,
+        )
+    }
+}
+
+@Composable
+private fun ToolActionChip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .defaultMinSize(minHeight = 44.dp)
+            .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+            .background(Aero.colors.bgSurfaceAlt)
+            .border(1.dp, Aero.colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = Aero.colors.textPrimary)
+    }
+}

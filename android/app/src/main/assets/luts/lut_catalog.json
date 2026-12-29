@@ -1,0 +1,1082 @@
+[
+  {
+    "id": "cinematic_01",
+    "name": "Cinematic 01",
+    "category": "Cinematic",
+    "exp": 0.96,
+    "con": 1.07,
+    "sat": 0.86,
+    "warm": -0.17,
+    "tint": 0
+  },
+  {
+    "id": "cinematic_02",
+    "name": "Cinematic 02",
+    "category": "Cinematic",
+    "exp": 0.968,
+    "con": 1.08,
+    "sat": 0.872,
+    "warm": -0.156,
+    "tint": 0.004
+  },
+  {
+    "id": "cinematic_03",
+    "name": "Cinematic 03",
+    "category": "Cinematic",
+    "exp": 0.976,
+    "con": 1.09,
+    "sat": 0.884,
+    "warm": -0.142,
+    "tint": 0.008
+  },
+  {
+    "id": "cinematic_04",
+    "name": "Cinematic 04",
+    "category": "Cinematic",
+    "exp": 0.984,
+    "con": 1.1,
+    "sat": 0.896,
+    "warm": -0.128,
+    "tint": 0.012
+  },
+  {
+    "id": "cinematic_05",
+    "name": "Cinematic 05",
+    "category": "Cinematic",
+    "exp": 0.992,
+    "con": 1.11,
+    "sat": 0.908,
+    "warm": -0.114,
+    "tint": 0.016
+  },
+  {
+    "id": "cinematic_06",
+    "name": "Cinematic 06",
+    "category": "Cinematic",
+    "exp": 1,
+    "con": 1.12,
+    "sat": 0.92,
+    "warm": -0.1,
+    "tint": 0.02
+  },
+  {
+    "id": "cinematic_07",
+    "name": "Cinematic 07",
+    "category": "Cinematic",
+    "exp": 1.008,
+    "con": 1.13,
+    "sat": 0.932,
+    "warm": -0.086,
+    "tint": 0.024
+  },
+  {
+    "id": "cinematic_08",
+    "name": "Cinematic 08",
+    "category": "Cinematic",
+    "exp": 1.016,
+    "con": 1.14,
+    "sat": 0.944,
+    "warm": -0.072,
+    "tint": 0.028
+  },
+  {
+    "id": "cinematic_09",
+    "name": "Cinematic 09",
+    "category": "Cinematic",
+    "exp": 1.024,
+    "con": 1.15,
+    "sat": 0.956,
+    "warm": -0.058,
+    "tint": 0.032
+  },
+  {
+    "id": "cinematic_10",
+    "name": "Cinematic 10",
+    "category": "Cinematic",
+    "exp": 1.032,
+    "con": 1.16,
+    "sat": 0.968,
+    "warm": -0.044,
+    "tint": 0.036
+  },
+  {
+    "id": "cinematic_11",
+    "name": "Cinematic 11",
+    "category": "Cinematic",
+    "exp": 1.04,
+    "con": 1.17,
+    "sat": 0.98,
+    "warm": -0.03,
+    "tint": 0.04
+  },
+  {
+    "id": "cinematic_12",
+    "name": "Cinematic 12",
+    "category": "Cinematic",
+    "exp": 1.048,
+    "con": 1.18,
+    "sat": 0.992,
+    "warm": -0.016,
+    "tint": 0.044
+  },
+  {
+    "id": "film_stock_01",
+    "name": "Film Stock 01",
+    "category": "Film Stock",
+    "exp": 0.98,
+    "con": 1.01,
+    "sat": 0.89,
+    "warm": 0.01,
+    "tint": 0.01
+  },
+  {
+    "id": "film_stock_02",
+    "name": "Film Stock 02",
+    "category": "Film Stock",
+    "exp": 0.988,
+    "con": 1.02,
+    "sat": 0.902,
+    "warm": 0.024,
+    "tint": 0.014
+  },
+  {
+    "id": "film_stock_03",
+    "name": "Film Stock 03",
+    "category": "Film Stock",
+    "exp": 0.996,
+    "con": 1.03,
+    "sat": 0.914,
+    "warm": 0.038,
+    "tint": 0.018
+  },
+  {
+    "id": "film_stock_04",
+    "name": "Film Stock 04",
+    "category": "Film Stock",
+    "exp": 1.004,
+    "con": 1.04,
+    "sat": 0.926,
+    "warm": 0.052,
+    "tint": 0.022
+  },
+  {
+    "id": "film_stock_05",
+    "name": "Film Stock 05",
+    "category": "Film Stock",
+    "exp": 1.012,
+    "con": 1.05,
+    "sat": 0.938,
+    "warm": 0.066,
+    "tint": 0.026
+  },
+  {
+    "id": "film_stock_06",
+    "name": "Film Stock 06",
+    "category": "Film Stock",
+    "exp": 1.02,
+    "con": 1.06,
+    "sat": 0.95,
+    "warm": 0.08,
+    "tint": 0.03
+  },
+  {
+    "id": "film_stock_07",
+    "name": "Film Stock 07",
+    "category": "Film Stock",
+    "exp": 1.028,
+    "con": 1.07,
+    "sat": 0.962,
+    "warm": 0.094,
+    "tint": 0.034
+  },
+  {
+    "id": "film_stock_08",
+    "name": "Film Stock 08",
+    "category": "Film Stock",
+    "exp": 1.036,
+    "con": 1.08,
+    "sat": 0.974,
+    "warm": 0.108,
+    "tint": 0.038
+  },
+  {
+    "id": "film_stock_09",
+    "name": "Film Stock 09",
+    "category": "Film Stock",
+    "exp": 1.044,
+    "con": 1.09,
+    "sat": 0.986,
+    "warm": 0.122,
+    "tint": 0.042
+  },
+  {
+    "id": "film_stock_10",
+    "name": "Film Stock 10",
+    "category": "Film Stock",
+    "exp": 1.052,
+    "con": 1.1,
+    "sat": 0.998,
+    "warm": 0.136,
+    "tint": 0.046
+  },
+  {
+    "id": "film_stock_11",
+    "name": "Film Stock 11",
+    "category": "Film Stock",
+    "exp": 1.06,
+    "con": 1.11,
+    "sat": 1.01,
+    "warm": 0.15,
+    "tint": 0.05
+  },
+  {
+    "id": "film_stock_12",
+    "name": "Film Stock 12",
+    "category": "Film Stock",
+    "exp": 1.068,
+    "con": 1.12,
+    "sat": 1.022,
+    "warm": 0.164,
+    "tint": 0.054
+  },
+  {
+    "id": "moody_dark_01",
+    "name": "Moody Dark 01",
+    "category": "Moody Dark",
+    "exp": 0.86,
+    "con": 1.15,
+    "sat": 0.74,
+    "warm": -0.19,
+    "tint": -0.04
+  },
+  {
+    "id": "moody_dark_02",
+    "name": "Moody Dark 02",
+    "category": "Moody Dark",
+    "exp": 0.868,
+    "con": 1.16,
+    "sat": 0.752,
+    "warm": -0.176,
+    "tint": -0.036
+  },
+  {
+    "id": "moody_dark_03",
+    "name": "Moody Dark 03",
+    "category": "Moody Dark",
+    "exp": 0.876,
+    "con": 1.17,
+    "sat": 0.764,
+    "warm": -0.162,
+    "tint": -0.032
+  },
+  {
+    "id": "moody_dark_04",
+    "name": "Moody Dark 04",
+    "category": "Moody Dark",
+    "exp": 0.884,
+    "con": 1.18,
+    "sat": 0.776,
+    "warm": -0.148,
+    "tint": -0.028
+  },
+  {
+    "id": "moody_dark_05",
+    "name": "Moody Dark 05",
+    "category": "Moody Dark",
+    "exp": 0.892,
+    "con": 1.19,
+    "sat": 0.788,
+    "warm": -0.134,
+    "tint": -0.024
+  },
+  {
+    "id": "moody_dark_06",
+    "name": "Moody Dark 06",
+    "category": "Moody Dark",
+    "exp": 0.9,
+    "con": 1.2,
+    "sat": 0.8,
+    "warm": -0.12,
+    "tint": -0.02
+  },
+  {
+    "id": "moody_dark_07",
+    "name": "Moody Dark 07",
+    "category": "Moody Dark",
+    "exp": 0.908,
+    "con": 1.21,
+    "sat": 0.812,
+    "warm": -0.106,
+    "tint": -0.016
+  },
+  {
+    "id": "moody_dark_08",
+    "name": "Moody Dark 08",
+    "category": "Moody Dark",
+    "exp": 0.916,
+    "con": 1.22,
+    "sat": 0.824,
+    "warm": -0.092,
+    "tint": -0.012
+  },
+  {
+    "id": "moody_dark_09",
+    "name": "Moody Dark 09",
+    "category": "Moody Dark",
+    "exp": 0.924,
+    "con": 1.23,
+    "sat": 0.836,
+    "warm": -0.078,
+    "tint": -0.008
+  },
+  {
+    "id": "moody_dark_10",
+    "name": "Moody Dark 10",
+    "category": "Moody Dark",
+    "exp": 0.932,
+    "con": 1.24,
+    "sat": 0.848,
+    "warm": -0.064,
+    "tint": -0.004
+  },
+  {
+    "id": "moody_dark_11",
+    "name": "Moody Dark 11",
+    "category": "Moody Dark",
+    "exp": 0.94,
+    "con": 1.25,
+    "sat": 0.86,
+    "warm": -0.05,
+    "tint": 0
+  },
+  {
+    "id": "moody_dark_12",
+    "name": "Moody Dark 12",
+    "category": "Moody Dark",
+    "exp": 0.948,
+    "con": 1.26,
+    "sat": 0.872,
+    "warm": -0.036,
+    "tint": 0.004
+  },
+  {
+    "id": "golden_hour_01",
+    "name": "Golden Hour 01",
+    "category": "Golden Hour",
+    "exp": 1,
+    "con": 1,
+    "sat": 1.04,
+    "warm": 0.18,
+    "tint": 0.02
+  },
+  {
+    "id": "golden_hour_02",
+    "name": "Golden Hour 02",
+    "category": "Golden Hour",
+    "exp": 1.008,
+    "con": 1.01,
+    "sat": 1.052,
+    "warm": 0.194,
+    "tint": 0.024
+  },
+  {
+    "id": "golden_hour_03",
+    "name": "Golden Hour 03",
+    "category": "Golden Hour",
+    "exp": 1.016,
+    "con": 1.02,
+    "sat": 1.064,
+    "warm": 0.208,
+    "tint": 0.028
+  },
+  {
+    "id": "golden_hour_04",
+    "name": "Golden Hour 04",
+    "category": "Golden Hour",
+    "exp": 1.024,
+    "con": 1.03,
+    "sat": 1.076,
+    "warm": 0.222,
+    "tint": 0.032
+  },
+  {
+    "id": "golden_hour_05",
+    "name": "Golden Hour 05",
+    "category": "Golden Hour",
+    "exp": 1.032,
+    "con": 1.04,
+    "sat": 1.088,
+    "warm": 0.236,
+    "tint": 0.036
+  },
+  {
+    "id": "golden_hour_06",
+    "name": "Golden Hour 06",
+    "category": "Golden Hour",
+    "exp": 1.04,
+    "con": 1.05,
+    "sat": 1.1,
+    "warm": 0.25,
+    "tint": 0.04
+  },
+  {
+    "id": "golden_hour_07",
+    "name": "Golden Hour 07",
+    "category": "Golden Hour",
+    "exp": 1.048,
+    "con": 1.06,
+    "sat": 1.112,
+    "warm": 0.264,
+    "tint": 0.044
+  },
+  {
+    "id": "golden_hour_08",
+    "name": "Golden Hour 08",
+    "category": "Golden Hour",
+    "exp": 1.056,
+    "con": 1.07,
+    "sat": 1.124,
+    "warm": 0.278,
+    "tint": 0.048
+  },
+  {
+    "id": "golden_hour_09",
+    "name": "Golden Hour 09",
+    "category": "Golden Hour",
+    "exp": 1.064,
+    "con": 1.08,
+    "sat": 1.136,
+    "warm": 0.292,
+    "tint": 0.052
+  },
+  {
+    "id": "golden_hour_10",
+    "name": "Golden Hour 10",
+    "category": "Golden Hour",
+    "exp": 1.072,
+    "con": 1.09,
+    "sat": 1.148,
+    "warm": 0.306,
+    "tint": 0.056
+  },
+  {
+    "id": "golden_hour_11",
+    "name": "Golden Hour 11",
+    "category": "Golden Hour",
+    "exp": 1.08,
+    "con": 1.1,
+    "sat": 1.16,
+    "warm": 0.32,
+    "tint": 0.06
+  },
+  {
+    "id": "golden_hour_12",
+    "name": "Golden Hour 12",
+    "category": "Golden Hour",
+    "exp": 1.088,
+    "con": 1.11,
+    "sat": 1.172,
+    "warm": 0.334,
+    "tint": 0.064
+  },
+  {
+    "id": "matte_vintage_01",
+    "name": "Matte Vintage 01",
+    "category": "Matte Vintage",
+    "exp": 0.99,
+    "con": 0.85,
+    "sat": 0.8,
+    "warm": 0.07,
+    "tint": 0.03
+  },
+  {
+    "id": "matte_vintage_02",
+    "name": "Matte Vintage 02",
+    "category": "Matte Vintage",
+    "exp": 0.998,
+    "con": 0.86,
+    "sat": 0.812,
+    "warm": 0.084,
+    "tint": 0.034
+  },
+  {
+    "id": "matte_vintage_03",
+    "name": "Matte Vintage 03",
+    "category": "Matte Vintage",
+    "exp": 1.006,
+    "con": 0.87,
+    "sat": 0.824,
+    "warm": 0.098,
+    "tint": 0.038
+  },
+  {
+    "id": "matte_vintage_04",
+    "name": "Matte Vintage 04",
+    "category": "Matte Vintage",
+    "exp": 1.014,
+    "con": 0.88,
+    "sat": 0.836,
+    "warm": 0.112,
+    "tint": 0.042
+  },
+  {
+    "id": "matte_vintage_05",
+    "name": "Matte Vintage 05",
+    "category": "Matte Vintage",
+    "exp": 1.022,
+    "con": 0.89,
+    "sat": 0.848,
+    "warm": 0.126,
+    "tint": 0.046
+  },
+  {
+    "id": "matte_vintage_06",
+    "name": "Matte Vintage 06",
+    "category": "Matte Vintage",
+    "exp": 1.03,
+    "con": 0.9,
+    "sat": 0.86,
+    "warm": 0.14,
+    "tint": 0.05
+  },
+  {
+    "id": "matte_vintage_07",
+    "name": "Matte Vintage 07",
+    "category": "Matte Vintage",
+    "exp": 1.038,
+    "con": 0.91,
+    "sat": 0.872,
+    "warm": 0.154,
+    "tint": 0.054
+  },
+  {
+    "id": "matte_vintage_08",
+    "name": "Matte Vintage 08",
+    "category": "Matte Vintage",
+    "exp": 1.046,
+    "con": 0.92,
+    "sat": 0.884,
+    "warm": 0.168,
+    "tint": 0.058
+  },
+  {
+    "id": "matte_vintage_09",
+    "name": "Matte Vintage 09",
+    "category": "Matte Vintage",
+    "exp": 1.054,
+    "con": 0.93,
+    "sat": 0.896,
+    "warm": 0.182,
+    "tint": 0.062
+  },
+  {
+    "id": "matte_vintage_10",
+    "name": "Matte Vintage 10",
+    "category": "Matte Vintage",
+    "exp": 1.062,
+    "con": 0.94,
+    "sat": 0.908,
+    "warm": 0.196,
+    "tint": 0.066
+  },
+  {
+    "id": "matte_vintage_11",
+    "name": "Matte Vintage 11",
+    "category": "Matte Vintage",
+    "exp": 1.07,
+    "con": 0.95,
+    "sat": 0.92,
+    "warm": 0.21,
+    "tint": 0.07
+  },
+  {
+    "id": "matte_vintage_12",
+    "name": "Matte Vintage 12",
+    "category": "Matte Vintage",
+    "exp": 1.078,
+    "con": 0.96,
+    "sat": 0.932,
+    "warm": 0.224,
+    "tint": 0.074
+  },
+  {
+    "id": "street_01",
+    "name": "Street 01",
+    "category": "Street",
+    "exp": 0.94,
+    "con": 1.13,
+    "sat": 0.82,
+    "warm": -0.11,
+    "tint": -0.02
+  },
+  {
+    "id": "street_02",
+    "name": "Street 02",
+    "category": "Street",
+    "exp": 0.948,
+    "con": 1.14,
+    "sat": 0.832,
+    "warm": -0.096,
+    "tint": -0.016
+  },
+  {
+    "id": "street_03",
+    "name": "Street 03",
+    "category": "Street",
+    "exp": 0.956,
+    "con": 1.15,
+    "sat": 0.844,
+    "warm": -0.082,
+    "tint": -0.012
+  },
+  {
+    "id": "street_04",
+    "name": "Street 04",
+    "category": "Street",
+    "exp": 0.964,
+    "con": 1.16,
+    "sat": 0.856,
+    "warm": -0.068,
+    "tint": -0.008
+  },
+  {
+    "id": "street_05",
+    "name": "Street 05",
+    "category": "Street",
+    "exp": 0.972,
+    "con": 1.17,
+    "sat": 0.868,
+    "warm": -0.054,
+    "tint": -0.004
+  },
+  {
+    "id": "street_06",
+    "name": "Street 06",
+    "category": "Street",
+    "exp": 0.98,
+    "con": 1.18,
+    "sat": 0.88,
+    "warm": -0.04,
+    "tint": 0
+  },
+  {
+    "id": "street_07",
+    "name": "Street 07",
+    "category": "Street",
+    "exp": 0.988,
+    "con": 1.19,
+    "sat": 0.892,
+    "warm": -0.026,
+    "tint": 0.004
+  },
+  {
+    "id": "street_08",
+    "name": "Street 08",
+    "category": "Street",
+    "exp": 0.996,
+    "con": 1.2,
+    "sat": 0.904,
+    "warm": -0.012,
+    "tint": 0.008
+  },
+  {
+    "id": "street_09",
+    "name": "Street 09",
+    "category": "Street",
+    "exp": 1.004,
+    "con": 1.21,
+    "sat": 0.916,
+    "warm": 0.002,
+    "tint": 0.012
+  },
+  {
+    "id": "street_10",
+    "name": "Street 10",
+    "category": "Street",
+    "exp": 1.012,
+    "con": 1.22,
+    "sat": 0.928,
+    "warm": 0.016,
+    "tint": 0.016
+  },
+  {
+    "id": "street_11",
+    "name": "Street 11",
+    "category": "Street",
+    "exp": 1.02,
+    "con": 1.23,
+    "sat": 0.94,
+    "warm": 0.03,
+    "tint": 0.02
+  },
+  {
+    "id": "street_12",
+    "name": "Street 12",
+    "category": "Street",
+    "exp": 1.028,
+    "con": 1.24,
+    "sat": 0.952,
+    "warm": 0.044,
+    "tint": 0.024
+  },
+  {
+    "id": "food_01",
+    "name": "Food 01",
+    "category": "Food",
+    "exp": 1.01,
+    "con": 1.03,
+    "sat": 1.12,
+    "warm": 0.05,
+    "tint": 0
+  },
+  {
+    "id": "food_02",
+    "name": "Food 02",
+    "category": "Food",
+    "exp": 1.018,
+    "con": 1.04,
+    "sat": 1.132,
+    "warm": 0.064,
+    "tint": 0.004
+  },
+  {
+    "id": "food_03",
+    "name": "Food 03",
+    "category": "Food",
+    "exp": 1.026,
+    "con": 1.05,
+    "sat": 1.144,
+    "warm": 0.078,
+    "tint": 0.008
+  },
+  {
+    "id": "food_04",
+    "name": "Food 04",
+    "category": "Food",
+    "exp": 1.034,
+    "con": 1.06,
+    "sat": 1.156,
+    "warm": 0.092,
+    "tint": 0.012
+  },
+  {
+    "id": "food_05",
+    "name": "Food 05",
+    "category": "Food",
+    "exp": 1.042,
+    "con": 1.07,
+    "sat": 1.168,
+    "warm": 0.106,
+    "tint": 0.016
+  },
+  {
+    "id": "food_06",
+    "name": "Food 06",
+    "category": "Food",
+    "exp": 1.05,
+    "con": 1.08,
+    "sat": 1.18,
+    "warm": 0.12,
+    "tint": 0.02
+  },
+  {
+    "id": "food_07",
+    "name": "Food 07",
+    "category": "Food",
+    "exp": 1.058,
+    "con": 1.09,
+    "sat": 1.192,
+    "warm": 0.134,
+    "tint": 0.024
+  },
+  {
+    "id": "food_08",
+    "name": "Food 08",
+    "category": "Food",
+    "exp": 1.066,
+    "con": 1.1,
+    "sat": 1.204,
+    "warm": 0.148,
+    "tint": 0.028
+  },
+  {
+    "id": "food_09",
+    "name": "Food 09",
+    "category": "Food",
+    "exp": 1.074,
+    "con": 1.11,
+    "sat": 1.216,
+    "warm": 0.162,
+    "tint": 0.032
+  },
+  {
+    "id": "food_10",
+    "name": "Food 10",
+    "category": "Food",
+    "exp": 1.082,
+    "con": 1.12,
+    "sat": 1.228,
+    "warm": 0.176,
+    "tint": 0.036
+  },
+  {
+    "id": "food_11",
+    "name": "Food 11",
+    "category": "Food",
+    "exp": 1.09,
+    "con": 1.13,
+    "sat": 1.24,
+    "warm": 0.19,
+    "tint": 0.04
+  },
+  {
+    "id": "food_12",
+    "name": "Food 12",
+    "category": "Food",
+    "exp": 1.098,
+    "con": 1.14,
+    "sat": 1.252,
+    "warm": 0.204,
+    "tint": 0.044
+  },
+  {
+    "id": "portrait_01",
+    "name": "Portrait 01",
+    "category": "Portrait",
+    "exp": 1,
+    "con": 0.97,
+    "sat": 0.92,
+    "warm": 0.02,
+    "tint": 0.02
+  },
+  {
+    "id": "portrait_02",
+    "name": "Portrait 02",
+    "category": "Portrait",
+    "exp": 1.008,
+    "con": 0.98,
+    "sat": 0.932,
+    "warm": 0.034,
+    "tint": 0.024
+  },
+  {
+    "id": "portrait_03",
+    "name": "Portrait 03",
+    "category": "Portrait",
+    "exp": 1.016,
+    "con": 0.99,
+    "sat": 0.944,
+    "warm": 0.048,
+    "tint": 0.028
+  },
+  {
+    "id": "portrait_04",
+    "name": "Portrait 04",
+    "category": "Portrait",
+    "exp": 1.024,
+    "con": 1,
+    "sat": 0.956,
+    "warm": 0.062,
+    "tint": 0.032
+  },
+  {
+    "id": "portrait_05",
+    "name": "Portrait 05",
+    "category": "Portrait",
+    "exp": 1.032,
+    "con": 1.01,
+    "sat": 0.968,
+    "warm": 0.076,
+    "tint": 0.036
+  },
+  {
+    "id": "portrait_06",
+    "name": "Portrait 06",
+    "category": "Portrait",
+    "exp": 1.04,
+    "con": 1.02,
+    "sat": 0.98,
+    "warm": 0.09,
+    "tint": 0.04
+  },
+  {
+    "id": "portrait_07",
+    "name": "Portrait 07",
+    "category": "Portrait",
+    "exp": 1.048,
+    "con": 1.03,
+    "sat": 0.992,
+    "warm": 0.104,
+    "tint": 0.044
+  },
+  {
+    "id": "portrait_08",
+    "name": "Portrait 08",
+    "category": "Portrait",
+    "exp": 1.056,
+    "con": 1.04,
+    "sat": 1.004,
+    "warm": 0.118,
+    "tint": 0.048
+  },
+  {
+    "id": "portrait_09",
+    "name": "Portrait 09",
+    "category": "Portrait",
+    "exp": 1.064,
+    "con": 1.05,
+    "sat": 1.016,
+    "warm": 0.132,
+    "tint": 0.052
+  },
+  {
+    "id": "portrait_10",
+    "name": "Portrait 10",
+    "category": "Portrait",
+    "exp": 1.072,
+    "con": 1.06,
+    "sat": 1.028,
+    "warm": 0.146,
+    "tint": 0.056
+  },
+  {
+    "id": "portrait_11",
+    "name": "Portrait 11",
+    "category": "Portrait",
+    "exp": 1.08,
+    "con": 1.07,
+    "sat": 1.04,
+    "warm": 0.16,
+    "tint": 0.06
+  },
+  {
+    "id": "portrait_12",
+    "name": "Portrait 12",
+    "category": "Portrait",
+    "exp": 1.088,
+    "con": 1.08,
+    "sat": 1.052,
+    "warm": 0.174,
+    "tint": 0.064
+  },
+  {
+    "id": "classic_b_w_01",
+    "name": "Classic B&W 01",
+    "category": "Classic B&W",
+    "exp": 0.96,
+    "con": 1.17,
+    "sat": 0,
+    "warm": -0.07,
+    "tint": -0.02
+  },
+  {
+    "id": "classic_b_w_02",
+    "name": "Classic B&W 02",
+    "category": "Classic B&W",
+    "exp": 0.968,
+    "con": 1.18,
+    "sat": 0,
+    "warm": -0.056,
+    "tint": -0.016
+  },
+  {
+    "id": "classic_b_w_03",
+    "name": "Classic B&W 03",
+    "category": "Classic B&W",
+    "exp": 0.976,
+    "con": 1.19,
+    "sat": 0,
+    "warm": -0.042,
+    "tint": -0.012
+  },
+  {
+    "id": "classic_b_w_04",
+    "name": "Classic B&W 04",
+    "category": "Classic B&W",
+    "exp": 0.984,
+    "con": 1.2,
+    "sat": 0,
+    "warm": -0.028,
+    "tint": -0.008
+  },
+  {
+    "id": "classic_b_w_05",
+    "name": "Classic B&W 05",
+    "category": "Classic B&W",
+    "exp": 0.992,
+    "con": 1.21,
+    "sat": 0,
+    "warm": -0.014,
+    "tint": -0.004
+  },
+  {
+    "id": "classic_b_w_06",
+    "name": "Classic B&W 06",
+    "category": "Classic B&W",
+    "exp": 1,
+    "con": 1.22,
+    "sat": 0,
+    "warm": 0,
+    "tint": 0
+  },
+  {
+    "id": "classic_b_w_07",
+    "name": "Classic B&W 07",
+    "category": "Classic B&W",
+    "exp": 1.008,
+    "con": 1.23,
+    "sat": 0,
+    "warm": 0.014,
+    "tint": 0.004
+  },
+  {
+    "id": "classic_b_w_08",
+    "name": "Classic B&W 08",
+    "category": "Classic B&W",
+    "exp": 1.016,
+    "con": 1.24,
+    "sat": 0,
+    "warm": 0.028,
+    "tint": 0.008
+  },
+  {
+    "id": "classic_b_w_09",
+    "name": "Classic B&W 09",
+    "category": "Classic B&W",
+    "exp": 1.024,
+    "con": 1.25,
+    "sat": 0,
+    "warm": 0.042,
+    "tint": 0.012
+  },
+  {
+    "id": "classic_b_w_10",
+    "name": "Classic B&W 10",
+    "category": "Classic B&W",
+    "exp": 1.032,
+    "con": 1.26,
+    "sat": 0,
+    "warm": 0.056,
+    "tint": 0.016
+  },
+  {
+    "id": "classic_b_w_11",
+    "name": "Classic B&W 11",
+    "category": "Classic B&W",
+    "exp": 1.04,
+    "con": 1.27,
+    "sat": 0,
+    "warm": 0.07,
+    "tint": 0.02
+  },
+  {
+    "id": "classic_b_w_12",
+    "name": "Classic B&W 12",
+    "category": "Classic B&W",
+    "exp": 1.048,
+    "con": 1.28,
+    "sat": 0,
+    "warm": 0.084,
+    "tint": 0.024
+  }
+]
