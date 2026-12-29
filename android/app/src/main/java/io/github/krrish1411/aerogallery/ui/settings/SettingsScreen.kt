@@ -58,6 +58,13 @@ fun SettingsScreen(
     onStripExifChange: (Boolean) -> Unit,
     onShowNoMediaChange: (Boolean) -> Unit,
     onRecycleBinDaysChange: (Int) -> Unit,
+    isVaultConfigured: Boolean = false,
+    onOpenVault: () -> Unit = {},
+    peopleInstalled: Boolean = false,
+    peopleSizeBytes: Long = 0L,
+    peopleBusy: Boolean = false,
+    onInstallPeople: () -> Unit = {},
+    onUninstallPeople: () -> Unit = {},
     onCheckUpdates: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -169,18 +176,19 @@ fun SettingsScreen(
         }
 
         SectionCard("4. Privacy & Encrypted Vault") {
-            Text(
-                text = "XChaCha20-Poly1305 Vault with strict BIOMETRIC_STRONG lock and 12-chunk RAM ring buffer arrives in Phase 3.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textSecondary,
+            VaultSettingsSection(
+                isVaultConfigured = isVaultConfigured,
+                onOpenVault = onOpenVault,
             )
         }
 
-        SectionCard("5. Video Player & Add-ons") {
-            Text(
-                text = "Media3 + stripped FFmpeg decoders-only video engine and Pro GPU Editor arrive in Phase 2. Optional People Pack arrives in Phase 4.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textSecondary,
+        SectionCard("5. Video Player & Optional Add-ons") {
+            VideoAndPeopleSettingsSection(
+                peopleInstalled = peopleInstalled,
+                peopleSizeBytes = peopleSizeBytes,
+                busy = peopleBusy,
+                onInstallPeople = onInstallPeople,
+                onUninstallPeople = onUninstallPeople,
             )
         }
 

@@ -33,6 +33,10 @@ class PeopleIndexWorker(
     companion object {
         private const val WORK_NAME = "aero_people_idle_index"
 
+        /** Strictly excludes Vault and Recycle Bin files from People face indexing. */
+        fun isEligibleForPeopleScan(path: String): Boolean =
+            !path.contains("/.avlt/") && !path.contains("recycle_bin/")
+
         fun scheduleIdleIndexing(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiresCharging(true)

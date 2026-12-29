@@ -27,6 +27,7 @@ data class AeroUserSettings(
     val showNoMediaFolders: Boolean = false,
     val showJxlBadge: Boolean = true,
     val recycleBinDays: Int = 30,
+    val dismissedNoticeId: String = "",
 )
 
 class AeroPreferences(private val context: Context) {
@@ -43,6 +44,7 @@ class AeroPreferences(private val context: Context) {
         val SHOW_NOMEDIA = booleanPreferencesKey("show_nomedia")
         val SHOW_JXL_BADGE = booleanPreferencesKey("show_jxl_badge")
         val RECYCLE_BIN_DAYS = intPreferencesKey("recycle_bin_days")
+        val DISMISSED_NOTICE_ID = stringPreferencesKey("dismissed_notice_id")
     }
 
     val settings: Flow<AeroUserSettings> = context.aeroDataStore.data.map { prefs ->
@@ -58,6 +60,7 @@ class AeroPreferences(private val context: Context) {
             showNoMediaFolders = prefs[Keys.SHOW_NOMEDIA] ?: false,
             showJxlBadge = prefs[Keys.SHOW_JXL_BADGE] ?: true,
             recycleBinDays = prefs[Keys.RECYCLE_BIN_DAYS] ?: 30,
+            dismissedNoticeId = prefs[Keys.DISMISSED_NOTICE_ID] ?: "",
         )
     }
 
@@ -103,5 +106,9 @@ class AeroPreferences(private val context: Context) {
 
     suspend fun setRecycleBinDays(days: Int) {
         context.aeroDataStore.edit { it[Keys.RECYCLE_BIN_DAYS] = days }
+    }
+
+    suspend fun setDismissedNoticeId(id: String) {
+        context.aeroDataStore.edit { it[Keys.DISMISSED_NOTICE_ID] = id }
     }
 }

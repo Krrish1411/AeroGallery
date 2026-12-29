@@ -6,25 +6,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import io.github.krrish1411.aerogallery.BuildConfig
+import androidx.compose.ui.platform.LocalContext
 import io.github.krrish1411.aerogallery.data.AeroUserSettings
 import io.github.krrish1411.aerogallery.data.AppStatusClient
 import io.github.krrish1411.aerogallery.data.AppStatusPayload
 import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
+import io.github.krrish1411.aerogallery.data.people.PeopleIndexWorker
+import io.github.krrish1411.aerogallery.data.people.PersonCluster
 import io.github.krrish1411.aerogallery.ui.albums.AlbumsScreen
+import io.github.krrish1411.aerogallery.ui.albums.PersonDetailScreen
 import io.github.krrish1411.aerogallery.ui.components.AeroBottomBar
 import io.github.krrish1411.aerogallery.ui.components.AeroTab
 import io.github.krrish1411.aerogallery.ui.components.UpdateNoticeModal
 import io.github.krrish1411.aerogallery.ui.photos.PhotosScreen
 import io.github.krrish1411.aerogallery.ui.settings.SettingsScreen
 import io.github.krrish1411.aerogallery.ui.tools.ToolsScreen
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -51,15 +55,36 @@ fun AeroGalleryTabsScaffold(
     onOpenTool: (String) -> Unit,
     onOpenVault: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val peopleInstalled by app.peopleAddonManager.installed.collectAsState()
+    val peopleSizeBytes by app.peopleAddonManager.sizeBytes.collectAsState()
+    var peopleBusy by remember { mutableStateOf(false) }
+    var peopleClusters by remember { mutableStateOf<List<PersonCluster>>(emptyList()) }
+    var selectedPerson by remember { mutableStateOf<PersonCluster?>(null) }
     var updateModalPayload by remember { mutableStateOf<AppStatusPayload?>(null) }
 
+    val activePerson = selectedPerson
+    if (activePerson != null) {
+        PersonDetailScreen(
+            person = activePerson,
+            onBack = { selectedPerson = null },
+            onRename = { newName ->
+                peopleClusters = peopleClusters.map { if (it.id == activePerson.id) it.copy(name = newName) else it }
+                selectedPerson = activePerson.copy(name = newName)
+            },
+            onHide = {
+                peopleClusters = peopleClusters.map { if (it.id == activePerson.id) it.copy(hidden = true) else it }
+                selectedPerson = null
+            },
+            onMergePlaceholder = {
+                scope.launch { snackbarHostState.showSnackbar("Select a second person after indexing completes") }
+            },
+        )
+        return
+    }
+
     Scaffold(
-        bottomBar = {
-            AeroBottomBar(
-                currentRoute = activeTab.route,
-                onNavigate = onTabChange,
-            )
-        },
+        bottomBar = { AeroBottomBar(currentRoute = activeTab.route, onNavigate = onTabChange) },
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding())) {
             when (activeTab) {
@@ -73,10 +98,7 @@ fun AeroGalleryTabsScaffold(
                     onOpenMedia = onOpenMedia,
                     onShareSelected = onShareSelected,
                     onFavoriteSelected = { selected ->
-                        scope.launch {
-                            selected.forEach { app.mediaRepository.toggleFavorite(it.id, it.isFavorite) }
-                            refreshMedia()
-                        }
+                        scope.launch { selected.forEach { app.mediaRepository.toggleFavorite(it.id, it.isFavorite) }; refreshMedia() }
                     },
                     onDeleteSelected = { selected ->
                         scope.launch {
@@ -93,21 +115,16 @@ fun AeroGalleryTabsScaffold(
                     onCreateVirtualAlbum = { name -> scope.launch { app.mediaRepository.createVirtualAlbum(name) } },
                     onDeleteVirtualAlbum = { id -> scope.launch { app.mediaRepository.deleteVirtualAlbum(id) } },
                     onVaultPlaceholderClick = onOpenVault,
-                    onFolderClick = { folder ->
-                        onActiveFolderChange(folder)
-                        onTabChange(AeroTab.PHOTOS)
-                    },
+                    onFolderClick = { folder -> onActiveFolderChange(folder); onTabChange(AeroTab.PHOTOS) },
+                    peopleInstalled = peopleInstalled,
+                    people = peopleClusters,
+                    onPersonClick = { selectedPerson = it },
                 )
 
                 AeroTab.TOOLS -> ToolsScreen(
                     cacheUsageBytes = cacheUsage,
                     cacheCapMb = settings.cacheCapMb,
-                    onPurgeCache = {
-                        scope.launch {
-                            app.cacheManager.purgeAllCache()
-                            snackbarHostState.showSnackbar("Cache purged")
-                        }
-                    },
+                    onPurgeCache = { scope.launch { app.cacheManager.purgeAllCache(); snackbarHostState.showSnackbar("Cache purged") } },
                     onOpenRecycleBin = onOpenRecycleBin,
                     onOpenLinkViewer = onOpenLinkViewer,
                     onOpenProEditor = onOpenProEditor,
@@ -121,35 +138,60 @@ fun AeroGalleryTabsScaffold(
                     onAccentChange = { scope.launch { app.preferences.setAccentPreset(it) } },
                     onReducedMotionChange = { scope.launch { app.preferences.setReducedMotion(it) } },
                     onShowJxlBadgeChange = { scope.launch { app.preferences.setShowJxlBadge(it) } },
-                    onCacheCapChange = { cap ->
-                        scope.launch {
-                            app.preferences.setCacheCapMb(cap)
-                            app.cacheManager.enforceCap()
-                        }
-                    },
-                    onPurgeCache = {
-                        scope.launch {
-                            app.cacheManager.purgeAllCache()
-                            snackbarHostState.showSnackbar("Cache purged")
-                        }
-                    },
+                    onCacheCapChange = { cap -> scope.launch { app.preferences.setCacheCapMb(cap); app.cacheManager.enforceCap() } },
+                    onPurgeCache = { scope.launch { app.cacheManager.purgeAllCache(); snackbarHostState.showSnackbar("Cache purged") } },
                     onShareJxlAsJpgChange = { scope.launch { app.preferences.setShareJxlAsJpg(it) } },
                     onStripExifChange = { scope.launch { app.preferences.setStripExifOnShare(it) } },
                     onShowNoMediaChange = { scope.launch { app.preferences.setShowNoMediaFolders(it) } },
                     onRecycleBinDaysChange = { scope.launch { app.preferences.setRecycleBinDays(it) } },
+                    isVaultConfigured = app.vaultRepository.isConfigured(),
+                    onOpenVault = onOpenVault,
+                    peopleInstalled = peopleInstalled,
+                    peopleSizeBytes = peopleSizeBytes,
+                    peopleBusy = peopleBusy,
+                    onInstallPeople = {
+                        peopleBusy = true
+                        scope.launch {
+                            val meta = AppStatusClient.fetchStatus().getOrNull()?.peoplePack
+                            if (meta == null || meta.downloadUrl.isBlank()) {
+                                snackbarHostState.showSnackbar("People Pack metadata unavailable offline")
+                            } else {
+                                app.peopleAddonManager.downloadAndVerify(meta.downloadUrl, meta.sha256)
+                                    .onSuccess {
+                                        PeopleIndexWorker.scheduleIdleIndexing(context)
+                                        snackbarHostState.showSnackbar("People Pack installed & idle indexing scheduled")
+                                    }
+                                    .onFailure { err ->
+                                        snackbarHostState.showSnackbar("Install failed: ${err.message ?: "error"}")
+                                    }
+                            }
+                            peopleBusy = false
+                        }
+                    },
+                    onUninstallPeople = {
+                        peopleBusy = true
+                        scope.launch {
+                            PeopleIndexWorker.cancelIndexing(context)
+                            app.peopleAddonManager.uninstallAndClear()
+                            peopleClusters = emptyList()
+                            snackbarHostState.showSnackbar("People Pack removed")
+                            peopleBusy = false
+                        }
+                    },
                     onCheckUpdates = {
                         scope.launch {
                             AppStatusClient.fetchStatus()
                                 .onSuccess { payload ->
-                                    if (payload.latestVersionCode > BuildConfig.VERSION_CODE || payload.notice?.active == true) {
+                                    val hasUpdate = payload.latestVersionCode > BuildConfig.VERSION_CODE
+                                    val notice = payload.notice
+                                    val showNotice = notice != null && notice.active && notice.id != settings.dismissedNoticeId
+                                    if (hasUpdate || showNotice) {
                                         updateModalPayload = payload
                                     } else {
                                         snackbarHostState.showSnackbar("You're on the latest version (v${BuildConfig.VERSION_NAME})")
                                     }
                                 }
-                                .onFailure {
-                                    snackbarHostState.showSnackbar("Offline — unable to check updates right now")
-                                }
+                                .onFailure { snackbarHostState.showSnackbar("Offline — unable to check updates right now") }
                         }
                     },
                 )
@@ -158,10 +200,17 @@ fun AeroGalleryTabsScaffold(
     }
 
     updateModalPayload?.let { payload ->
+        val isUpdate = payload.latestVersionCode > BuildConfig.VERSION_CODE
         UpdateNoticeModal(
             status = payload,
-            isUpdateAvailable = payload.latestVersionCode > BuildConfig.VERSION_CODE,
-            onDismiss = { updateModalPayload = null },
+            isUpdateAvailable = isUpdate,
+            onDismiss = {
+                val nid = payload.notice?.id.orEmpty()
+                if (!isUpdate && nid.isNotBlank()) {
+                    scope.launch { app.preferences.setDismissedNoticeId(nid) }
+                }
+                updateModalPayload = null
+            },
         )
     }
 }

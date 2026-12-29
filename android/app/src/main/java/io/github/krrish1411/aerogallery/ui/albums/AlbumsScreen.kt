@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
+import io.github.krrish1411.aerogallery.data.people.PersonCluster
 import io.github.krrish1411.aerogallery.ui.components.SlidingSegmentedPill
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
@@ -61,6 +62,9 @@ fun AlbumsScreen(
     onDeleteVirtualAlbum: (Long) -> Unit,
     onVaultPlaceholderClick: () -> Unit,
     onFolderClick: (FolderSummary) -> Unit,
+    peopleInstalled: Boolean = false,
+    people: List<PersonCluster> = emptyList(),
+    onPersonClick: (PersonCluster) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
@@ -108,6 +112,10 @@ fun AlbumsScreen(
         Spacer(Modifier.height(12.dp))
 
         if (selectedTab == 0) {
+            if (peopleInstalled && people.isNotEmpty()) {
+                PeopleSection(people = people, onPersonClick = onPersonClick)
+                Spacer(Modifier.height(12.dp))
+            }
             if (folders.isEmpty()) {
                 EmptyAlbumsState("No folders indexed yet")
             } else {

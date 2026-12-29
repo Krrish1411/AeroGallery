@@ -15,12 +15,20 @@ data class AppNotice(
     val actionUrl: String,
 )
 
+data class PeoplePackAddonMeta(
+    val version: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    val downloadUrl: String,
+)
+
 data class AppStatusPayload(
     val latestVersionName: String,
     val latestVersionCode: Int,
     val downloadUrl: String,
     val changelog: List<String>,
     val notice: AppNotice?,
+    val peoplePack: PeoplePackAddonMeta? = null,
 )
 
 /**
@@ -70,12 +78,24 @@ object AppStatusClient {
         } else {
             null
         }
+        val pp = o.optJSONObject("optionalAddons")?.optJSONObject("peoplePack")
+        val peoplePack = if (pp != null) {
+            PeoplePackAddonMeta(
+                version = pp.optString("version", "1.0.0"),
+                sizeBytes = pp.optLong("sizeBytes", 0L),
+                sha256 = pp.optString("sha256"),
+                downloadUrl = pp.optString("downloadUrl"),
+            )
+        } else {
+            null
+        }
         return AppStatusPayload(
             latestVersionName = o.optString("latestVersionName", "1.0.0"),
-            latestVersionCode = o.optInt("latestVersionCode", 10000),
+            latestVersionCode = o.optInt("latestVersionCode", 10100),
             downloadUrl = o.optString("downloadUrl"),
             changelog = log,
             notice = notice,
+            peoplePack = peoplePack,
         )
     }
 }
