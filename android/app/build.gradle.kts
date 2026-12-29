@@ -113,6 +113,7 @@ dependencies {
     // Image loading & EXIF
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")
     implementation("io.coil-kt.coil3:coil-video:3.0.4")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
 
     // Media3 Hardware Video Engine & Transformer (Phase 2)
