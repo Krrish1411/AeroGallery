@@ -1,6 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.player
 
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -32,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem as Media3Item
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -47,8 +49,8 @@ import java.io.File
 
 /**
  * Precision Cut Video Trim Sheet (Phase 2 Task 2.5).
- * Default: frame-exact Media3 Transformer / hardware MediaCodec cut.
- * Optional: Fast Keyframe Cut toggle + Mute Audio toggle. Saves as copy.
+ * Default: frame-exact Media3 Transformer / hardware MediaCodec H.264 cut.
+ * Optional: Fast Keyframe Cut toggle + Mute Audio toggle. Saves unique timestamped copy.
  */
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,6 +128,7 @@ fun VideoTrimmerSheet(
                         startMs = range.start.toLong(),
                         endMs = range.endInclusive.toLong(),
                         removeAudio = muteAudio,
+                        fastKeyframeMode = fastKeyframeMode,
                         onDone = { msg ->
                             exporting = false
                             onResult(msg)
@@ -151,10 +154,14 @@ private fun exportTrimmedVideo(
     startMs: Long,
     endMs: Long,
     removeAudio: Boolean,
+    fastKeyframeMode: Boolean,
     onDone: (String) -> Unit,
 ) {
     val srcFile = File(sourcePath)
-    val outFile = File(srcFile.parentFile ?: context.cacheDir, "${srcFile.nameWithoutExtension}_trim.mp4")
+    val outFile = File(
+        srcFile.parentFile ?: context.cacheDir,
+        "${srcFile.nameWithoutExtension}_trim_${System.currentTimeMillis()}.mp4",
+    )
 
     val clipping = Media3Item.ClippingConfiguration.Builder()
         .setStartPositionMs(startMs.coerceAtLeast(0L))
@@ -170,9 +177,20 @@ private fun exportTrimmedVideo(
         .setRemoveAudio(removeAudio)
         .build()
 
-    val transformer = Transformer.Builder(context)
+    val builder = Transformer.Builder(context)
+    if (!fastKeyframeMode) {
+        builder.setVideoMimeType(MimeTypes.VIDEO_H264)
+    }
+
+    val transformer = builder
         .addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(outFile.absolutePath),
+                    arrayOf("video/mp4"),
+                    null,
+                )
                 onDone("Saved trimmed copy: ${outFile.name}")
             }
 

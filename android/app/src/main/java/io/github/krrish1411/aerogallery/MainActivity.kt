@@ -126,6 +126,7 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
                     item = playerTarget!!,
                     onBack = { playerTarget = null },
                     onNotify = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                    onMediaSaved = refreshMedia,
                 )
 
                 editorTarget != null -> PhotoEditorScreen(

@@ -1,9 +1,12 @@
 package io.github.krrish1411.aerogallery.ui.player
 
 import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,7 +59,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem as Media3Item
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -64,13 +70,15 @@ import androidx.media3.ui.PlayerView
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
  * VLC-Grade Video Player (Media3 Hardware MediaCodec primary + lazy FFmpeg hook).
- * Includes Controls Lock, Rotation Lock, Gestures, A-B Loop, PiP, HD Frame Grab & Trimmer.
+ * Includes Controls Lock, Rotation Lock, Gestures, live A-B Loop, Sleep Timer,
+ * 200% LoudnessEnhancer boost, External Subtitles, PiP, HD Frame Grab & Trimmer.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -78,6 +86,7 @@ fun VideoPlayerScreen(
     item: MediaItem,
     onBack: () -> Unit,
     onNotify: (String) -> Unit,
+    onMediaSaved: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -89,6 +98,10 @@ fun VideoPlayerScreen(
             prepare()
             playWhenReady = true
         }
+    }
+
+    val enhancer = remember(player) {
+        runCatching { LoudnessEnhancer(player.audioSessionId) }.getOrNull()
     }
 
     var controlsVisible by remember { mutableStateOf(true) }
@@ -107,27 +120,73 @@ fun VideoPlayerScreen(
     var showTrimmer by remember { mutableStateOf(false) }
 
     val subPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) onNotify("Loaded external subtitle: ${uri.lastPathSegment ?: "sub"}")
+        if (uri != null) {
+            val mime = subtitleMimeFromUri(uri)
+            val subConfig = Media3Item.SubtitleConfiguration.Builder(uri)
+                .setMimeType(mime)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            val pos = player.currentPosition
+            val play = player.playWhenReady
+            val updated = Media3Item.Builder()
+                .setUri(item.contentUri)
+                .setSubtitleConfigurations(listOf(subConfig))
+                .build()
+            player.setMediaItem(updated)
+            player.prepare()
+            player.seekTo(pos)
+            player.playWhenReady = play
+            onNotify("Subtitle loaded: ${uri.lastPathSegment ?: "external"}")
+        }
     }
 
     DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+        }
+        player.addListener(listener)
         onDispose {
+            player.removeListener(listener)
+            runCatching { enhancer?.release() }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             player.release()
         }
     }
 
     LaunchedEffect(speed) { player.setPlaybackSpeed(speed) }
-    LaunchedEffect(volumeBoost) { player.volume = volumeBoost.coerceIn(0f, 1f) }
+    LaunchedEffect(volumeBoost) {
+        player.volume = volumeBoost.coerceIn(0f, 1f)
+        runCatching {
+            if (volumeBoost > 1f) {
+                enhancer?.setTargetGain(((volumeBoost - 1f) * 1500f).toInt())
+                enhancer?.enabled = true
+            } else {
+                enhancer?.enabled = false
+            }
+        }
+    }
+
+    LaunchedEffect(loopStartMs, loopEndMs, player) {
+        while (loopStartMs >= 0L && loopEndMs > loopStartMs) {
+            if (player.currentPosition >= loopEndMs) player.seekTo(loopStartMs)
+            delay(150L)
+        }
+    }
+
+    LaunchedEffect(sleepTimerMinutes, player) {
+        if (sleepTimerMinutes > 0) {
+            delay(sleepTimerMinutes * 60_000L)
+            player.pause()
+            sleepTimerMinutes = 0
+            onNotify("Sleep timer paused playback")
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    this.player = player
-                }
-            },
+            factory = { ctx -> PlayerView(ctx).apply { useController = false; this.player = player } },
             update = { view ->
                 view.resizeMode = when (aspectMode) {
                     VideoAspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -146,9 +205,7 @@ fun VideoPlayerScreen(
             onSingleTap = { controlsVisible = !controlsVisible },
             onBrightnessChange = { value ->
                 brightness = value
-                activity?.window?.attributes = activity?.window?.attributes?.apply {
-                    screenBrightness = value
-                }
+                activity?.window?.attributes = activity?.window?.attributes?.apply { screenBrightness = value }
             },
             onVolumeChange = { volumeBoost = it },
             onSeekDeltaMs = { delta ->
@@ -161,12 +218,8 @@ fun VideoPlayerScreen(
         if (controlsLocked) {
             IconButton(
                 onClick = { controlsLocked = false },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(16.dp)
-                    .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                    .background(Color.Black.copy(alpha = 0.65f)),
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp)
+                    .clip(RoundedCornerShape(AeroTokens.RadiusPill)).background(Color.Black.copy(alpha = 0.65f)),
             ) {
                 Icon(Icons.Outlined.Lock, contentDescription = "Unlock", tint = Color.White)
             }
@@ -174,20 +227,12 @@ fun VideoPlayerScreen(
 
         AnimatedVisibility(visible = controlsVisible && !controlsLocked, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color.White)
-                }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color.White) }
                 Text(item.displayName, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                IconButton(onClick = { controlsLocked = true }) {
-                    Icon(Icons.Outlined.LockOpen, contentDescription = "Lock Controls", tint = Color.White)
-                }
+                IconButton(onClick = { controlsLocked = true }) { Icon(Icons.Outlined.LockOpen, contentDescription = "Lock Controls", tint = Color.White) }
                 IconButton(onClick = {
                     rotationState = (rotationState + 1) % 4
                     activity?.requestedOrientation = when (rotationState) {
@@ -196,9 +241,7 @@ fun VideoPlayerScreen(
                         3 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
                         else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     }
-                }) {
-                    Icon(Icons.Outlined.ScreenRotation, contentDescription = "Rotate", tint = Color.White)
-                }
+                }) { Icon(Icons.Outlined.ScreenRotation, contentDescription = "Rotate", tint = Color.White) }
             }
         }
 
@@ -209,17 +252,11 @@ fun VideoPlayerScreen(
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 18.dp),
         ) {
             Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                    .background(Color(0xE6141418))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.clip(RoundedCornerShape(AeroTokens.RadiusPill)).background(Color(0xE6141418)).padding(horizontal = 10.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = {
-                    if (player.isPlaying) player.pause() else player.play()
-                    isPlaying = player.isPlaying
-                }) {
+                IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
                     Icon(if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, contentDescription = "Play/Pause", tint = Color.White)
                 }
                 IconButton(onClick = {
@@ -229,53 +266,50 @@ fun VideoPlayerScreen(
                         loopEndMs < 0 -> { loopEndMs = pos; onNotify("A-B Loop active") }
                         else -> { loopStartMs = -1L; loopEndMs = -1L; onNotify("A-B Loop cleared") }
                     }
-                }) {
-                    Icon(Icons.Outlined.Repeat, contentDescription = "A-B Loop", tint = if (loopStartMs >= 0) Color(0xFF60A5FA) else Color.White)
-                }
-                IconButton(onClick = { showTrimmer = true }) {
-                    Icon(Icons.Outlined.ContentCut, contentDescription = "Trim", tint = Color.White)
-                }
+                }) { Icon(Icons.Outlined.Repeat, contentDescription = "A-B Loop", tint = if (loopStartMs >= 0) Color(0xFF60A5FA) else Color.White) }
+                IconButton(onClick = { showTrimmer = true }) { Icon(Icons.Outlined.ContentCut, contentDescription = "Trim", tint = Color.White) }
                 IconButton(onClick = {
                     scope.launch {
-                        val saved = grabFrame(item.path, player.currentPosition * 1000L)
-                        onNotify(if (saved != null) "Frame saved: ${saved.name}" else "Frame grab failed")
+                        val saved = grabFrame(context, item.path, player.currentPosition * 1000L)
+                        if (saved != null) { onMediaSaved(); onNotify("Frame saved: ${saved.name}") } else onNotify("Frame grab failed")
                     }
-                }) {
-                    Icon(Icons.Outlined.CameraAlt, contentDescription = "Frame Grab", tint = Color.White)
-                }
-                IconButton(onClick = {
-                    runCatching { activity?.enterPictureInPictureMode() }
-                }) {
+                }) { Icon(Icons.Outlined.CameraAlt, contentDescription = "Frame Grab", tint = Color.White) }
+                IconButton(onClick = { runCatching { activity?.enterPictureInPictureMode() } }) {
                     Icon(Icons.Outlined.PictureInPictureAlt, contentDescription = "PiP", tint = Color.White)
                 }
-                IconButton(onClick = { showTrackSheet = true }) {
-                    Icon(Icons.Outlined.Tune, contentDescription = "Tracks", tint = Color.White)
-                }
+                IconButton(onClick = { showTrackSheet = true }) { Icon(Icons.Outlined.Tune, contentDescription = "Tracks", tint = Color.White) }
             }
         }
     }
 
     if (showTrackSheet) {
         PlayerTrackSheet(
-            speed = speed,
-            aspectMode = aspectMode,
-            subtitleOffsetMs = subtitleOffsetMs,
-            sleepTimerMinutes = sleepTimerMinutes,
-            onSpeedChange = { speed = it },
-            onAspectChange = { aspectMode = it },
+            speed = speed, aspectMode = aspectMode, subtitleOffsetMs = subtitleOffsetMs, sleepTimerMinutes = sleepTimerMinutes,
+            onSpeedChange = { speed = it }, onAspectChange = { aspectMode = it },
             onSubtitleOffsetChange = { subtitleOffsetMs = it },
             onPickSubtitleFile = { subPicker.launch(arrayOf("*/*")) },
-            onSleepTimerChange = { sleepTimerMinutes = it },
-            onDismiss = { showTrackSheet = false },
+            onSleepTimerChange = { sleepTimerMinutes = it }, onDismiss = { showTrackSheet = false },
         )
     }
 
     if (showTrimmer) {
-        VideoTrimmerSheet(item = item, onDismiss = { showTrimmer = false }, onResult = onNotify)
+        VideoTrimmerSheet(item = item, onDismiss = { showTrimmer = false }, onResult = { msg ->
+            onMediaSaved()
+            onNotify(msg)
+        })
     }
 }
 
-private suspend fun grabFrame(videoPath: String, positionUs: Long): File? = withContext(Dispatchers.IO) {
+private fun subtitleMimeFromUri(uri: Uri): String {
+    val path = uri.lastPathSegment.orEmpty().lowercase()
+    return when {
+        path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
+        path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
+        else -> MimeTypes.APPLICATION_SUBRIP
+    }
+}
+
+private suspend fun grabFrame(context: Context, videoPath: String, positionUs: Long): File? = withContext(Dispatchers.IO) {
     runCatching {
         val retriever = MediaMetadataRetriever()
         retriever.setDataSource(videoPath)
@@ -283,9 +317,10 @@ private suspend fun grabFrame(videoPath: String, positionUs: Long): File? = with
         retriever.release()
         bmp ?: return@withContext null
         val src = File(videoPath)
-        val out = File(src.parentFile, "${src.nameWithoutExtension}_frame.png")
+        val out = File(src.parentFile, "${src.nameWithoutExtension}_frame_${System.currentTimeMillis()}.png")
         out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bmp.recycle()
+        MediaScannerConnection.scanFile(context, arrayOf(out.absolutePath), arrayOf("image/png"), null)
         out
     }.getOrNull()
 }
