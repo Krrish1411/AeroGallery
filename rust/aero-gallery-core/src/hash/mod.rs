@@ -26,7 +26,7 @@ pub fn compute_rgb_histogram(rgba: Vec<u8>) -> HistogramBins {
     let mut blue = vec![0u32; 256];
     let mut luminance = vec![0u32; 256];
 
-    for px in rgba.chunks_exact(4) {
+    for px in rgba.as_chunks::<4>().0 {
         let r = px[0] as usize;
         let g = px[1] as usize;
         let b = px[2] as usize;
