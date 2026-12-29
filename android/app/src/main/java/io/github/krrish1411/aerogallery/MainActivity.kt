@@ -48,15 +48,18 @@ import io.github.krrish1411.aerogallery.ui.vault.VaultSetupScreen
 import io.github.krrish1411.aerogallery.ui.welcome.WelcomeScreen
 import io.github.krrish1411.aerogallery.ui.welcome.WelcomeViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
 class MainActivity : FragmentActivity() {
+    val vaultAutoLockTick = MutableStateFlow(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as AeroGalleryApp
-        setContent { AeroGalleryRoot(app) }
+        setContent { AeroGalleryRoot(app, vaultAutoLockTick) }
     }
 
     override fun onPause() {
@@ -67,13 +70,16 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (VaultLockGuard.shouldAutoLockOnResume(graceMs = 30_000L)) {
+            vaultAutoLockTick.value += 1
+        }
         val app = application as AeroGalleryApp
         lifecycleScope.launch(Dispatchers.IO) { app.cacheManager.purgeShareTemp() }
     }
 }
 
 @Composable
-private fun AeroGalleryRoot(app: AeroGalleryApp) {
+private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableStateFlow<Int>) {
     val settingsOrNull by app.preferences.settings.collectAsState(initial = null)
     val settings = settingsOrNull ?: run {
         Box(modifier = Modifier.fillMaxSize().background(AeroTokens.LightBgCanvas))
@@ -97,8 +103,17 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
     var shareTargets by remember { mutableStateOf<List<MediaItem>?>(null) }
     var infoTarget by remember { mutableStateOf<MediaItem?>(null) }
     var activeToolRoute by remember { mutableStateOf<String?>(null) }
-    var vaultRoute by remember { mutableStateOf<String?>(null) } // setup | gate | open_real | open_decoy
-    var configuredVaultPin by remember { mutableStateOf<String?>(null) }
+    var vaultRoute by remember { mutableStateOf<String?>(null) }
+    var activeVaultKey by remember { mutableStateOf<ByteArray?>(null) }
+    val autoLockSignal by vaultAutoLockTick.collectAsState()
+
+    LaunchedEffect(autoLockSignal) {
+        if (autoLockSignal > 0 && vaultRoute?.startsWith("open") == true) {
+            activeVaultKey?.fill(0)
+            activeVaultKey = null
+            vaultRoute = "gate"
+        }
+    }
 
     val refreshMedia: () -> Unit = {
         scope.launch { mediaItems = app.mediaRepository.loadAllMedia(settings.showNoMediaFolders) }
@@ -127,17 +142,38 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
                 !settings.onboardingCompleted -> WelcomeScreen(remember { WelcomeViewModel(app.preferences) }, refreshMedia)
                 vaultRoute == "setup" -> VaultSetupScreen(
                     onBack = { vaultRoute = null },
-                    onSetupComplete = { pin, _ -> configuredVaultPin = pin; vaultRoute = "open_real"; notify("Encrypted Vault created") },
+                    onSetupComplete = { pin, recoveryKey, decoyPin ->
+                        scope.launch {
+                            val mk = app.vaultRepository.createVault(pin, recoveryKey, decoyPin)
+                            activeVaultKey = mk
+                            vaultRoute = "open_real"
+                            notify("Encrypted Vault created")
+                        }
+                    },
                 )
                 vaultRoute == "gate" -> VaultGateScreen(
                     onBack = { vaultRoute = null },
-                    onUnlockSuccess = { isDecoy -> vaultRoute = if (isDecoy) "open_decoy" else "open_real" },
-                    onSubmitPin = { entered -> if (entered == configuredVaultPin) false else null },
+                    onUnlockSuccess = { isDecoy, mk ->
+                        activeVaultKey = mk
+                        vaultRoute = if (isDecoy) "open_decoy" else "open_real"
+                    },
+                    onSubmitSecret = { secret -> app.vaultRepository.unlockWithSecret(secret) },
                 )
-                vaultRoute == "open_real" || vaultRoute == "open_decoy" -> VaultMediaScreen(
+                (vaultRoute == "open_real" || vaultRoute == "open_decoy") && activeVaultKey != null -> VaultMediaScreen(
+                    vaultRepository = app.vaultRepository,
+                    masterKey = activeVaultKey!!,
                     isDecoySession = vaultRoute == "open_decoy",
-                    onLockAndExit = { vaultRoute = null },
-                    onWipeVault = { configuredVaultPin = null; vaultRoute = null; notify("Vault wiped securely") },
+                    onLockAndExit = { activeVaultKey?.fill(0); activeVaultKey = null; vaultRoute = null },
+                    onWipeVault = {
+                        scope.launch {
+                            app.vaultRepository.wipeVault()
+                            activeVaultKey?.fill(0)
+                            activeVaultKey = null
+                            vaultRoute = null
+                            notify("Vault wiped securely")
+                        }
+                    },
+                    onNotify = notify,
                 )
                 playerTarget != null -> VideoPlayerScreen(playerTarget!!, { playerTarget = null }, notify, refreshMedia)
                 editorTarget != null -> PhotoEditorScreen(
@@ -209,7 +245,7 @@ private fun AeroGalleryRoot(app: AeroGalleryApp) {
                         if (newestPhoto != null) editorTarget = newestPhoto else notify("No photos found to edit")
                     },
                     onOpenTool = { id -> activeToolRoute = id },
-                    onOpenVault = { vaultRoute = if (configuredVaultPin == null) "setup" else "gate" },
+                    onOpenVault = { vaultRoute = if (app.vaultRepository.isConfigured()) "gate" else "setup" },
                 )
             }
 

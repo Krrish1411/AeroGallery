@@ -3,26 +3,32 @@ package io.github.krrish1411.aerogallery.platform
 import android.content.Context
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import org.json.JSONObject
+import java.io.File
 import java.security.KeyStore
+import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Strict hardware biometric helper for Aero Vault (SECURITY.md Section 2).
  *
- * Allows Class-3 Fingerprint / Face unlock (`BIOMETRIC_STRONG`) ONLY.
- * System PIN/Pattern fallback is strictly excluded; negative button routes to
- * Aero Vault's own Argon2id PIN pad.
+ * Uses `BIOMETRIC_STRONG` ONLY bound directly to an `AndroidKeyStore` `AES-256-GCM`
+ * `CryptoObject` cipher invalidated by new biometric enrollment.
  */
 object BiometricStrongHelper {
 
     private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
     private const val KEY_ALIAS = "aero_vault_biometric_mk"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private var activePrompt: BiometricPrompt? = null
 
     fun canAuthenticateStrong(context: Context): Boolean {
@@ -55,11 +61,65 @@ object BiometricStrongHelper {
         }
     }.getOrNull()
 
+    fun getEncryptCipher(context: Context): Cipher? = try {
+        val key = ensureHardwareKeyExists() ?: return null
+        Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }
+    } catch (_: KeyPermanentlyInvalidatedException) {
+        bioWrapFile(context).delete()
+        null
+    } catch (_: Exception) {
+        null
+    }
+
+    fun getDecryptCipher(context: Context): Cipher? = try {
+        val iv = readBiometricIv(context) ?: return null
+        val key = ensureHardwareKeyExists() ?: return null
+        Cipher.getInstance(TRANSFORMATION).apply {
+            init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+        }
+    } catch (_: KeyPermanentlyInvalidatedException) {
+        bioWrapFile(context).delete()
+        null
+    } catch (_: Exception) {
+        null
+    }
+
+    fun saveBiometricWrappedKey(context: Context, cipher: Cipher, masterKey: ByteArray): Boolean = runCatching {
+        val wrapped = cipher.doFinal(masterKey)
+        val obj = JSONObject()
+            .put("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .put("ct", Base64.encodeToString(wrapped, Base64.NO_WRAP))
+        val target = bioWrapFile(context)
+        target.parentFile?.mkdirs()
+        target.writeText(obj.toString())
+        true
+    }.getOrDefault(false)
+
+    fun unwrapBiometricKey(context: Context, cipher: Cipher): ByteArray? = runCatching {
+        val file = bioWrapFile(context)
+        if (!file.exists()) return@runCatching null
+        val obj = JSONObject(file.readText())
+        val ct = Base64.decode(obj.getString("ct"), Base64.NO_WRAP)
+        cipher.doFinal(ct)
+    }.getOrNull()
+
+    fun hasWrappedBiometricKey(context: Context): Boolean = bioWrapFile(context).exists()
+
+    private fun readBiometricIv(context: Context): ByteArray? = runCatching {
+        val file = bioWrapFile(context)
+        if (!file.exists()) return@runCatching null
+        val obj = JSONObject(file.readText())
+        Base64.decode(obj.getString("iv"), Base64.NO_WRAP)
+    }.getOrNull()
+
+    private fun bioWrapFile(context: Context): File = File(context.filesDir, ".avlt/bio.wrap")
+
     fun authenticate(
         activity: FragmentActivity,
+        cipher: Cipher,
         title: String = "Unlock Aero Vault",
         subtitle: String = "Verify with fingerprint or face",
-        onSuccess: () -> Unit,
+        onSuccess: (Cipher) -> Unit,
         onUseVaultPin: () -> Unit,
         onError: (String) -> Unit,
     ) {
@@ -71,7 +131,12 @@ object BiometricStrongHelper {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     activePrompt = null
-                    onSuccess()
+                    val unlockedCipher = result.cryptoObject?.cipher
+                    if (unlockedCipher != null) {
+                        onSuccess(unlockedCipher)
+                    } else {
+                        onError("Hardware cipher unavailable — use Vault PIN")
+                    }
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -93,12 +158,10 @@ object BiometricStrongHelper {
             .build()
 
         activePrompt = prompt
-        prompt.authenticate(info)
+        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
-    /**
-     * Must be invoked in `onPause()` to clear stale biometric dialogs immediately.
-     */
+    /** Must be invoked in `onPause()` to clear stale biometric dialogs immediately. */
     fun clearPendingAuth() {
         runCatching { activePrompt?.cancelAuthentication() }
         activePrompt = null
