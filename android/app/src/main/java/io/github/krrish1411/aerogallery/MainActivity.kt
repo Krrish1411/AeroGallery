@@ -189,10 +189,23 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
                 activeToolRoute == "duplicates" -> DuplicatesScreen(mediaItems, { activeToolRoute = null }) { extras ->
                     scope.launch { extras.forEach { app.mediaRepository.moveToRecycleBin(it) }; refreshMedia(); notify("Trashed ${extras.size} duplicate(s)") }
                 }
-                activeToolRoute == "swipe" -> SmartSwipeCleanupScreen(mediaItems, { activeToolRoute = null }) { item ->
-                    scope.launch { app.mediaRepository.moveToRecycleBin(item); refreshMedia() }
-                }
-                activeToolRoute == "jxl" -> BatchJxlConverterScreen(mediaItems, { activeToolRoute = null }, notify)
+                activeToolRoute == "swipe" -> SmartSwipeCleanupScreen(
+                    media = mediaItems,
+                    onBack = { activeToolRoute = null },
+                    onTrashItem = { item ->
+                        val moved = app.mediaRepository.moveToRecycleBin(item)
+                        if (moved) refreshMedia()
+                        moved
+                    },
+                    onRestoreLastTrashed = { item ->
+                        val entry = recycleBinItems.firstOrNull { it.originalPath == item.path }
+                        if (entry != null) {
+                            app.mediaRepository.restoreFromBin(entry)
+                            refreshMedia()
+                        }
+                    },
+                )
+                activeToolRoute == "jxl" -> BatchJxlConverterScreen(mediaItems, { activeToolRoute = null }, notify, refreshMedia)
                 activeToolRoute == "date" -> ExifDateFixerScreen(mediaItems, { activeToolRoute = null }, notify)
                 activeToolRoute == "bin" -> RecycleBinScreen(
                     items = recycleBinItems,

@@ -117,33 +117,39 @@ fun HeavyMediaScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(sorted, key = { it.id }) { item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(AeroTokens.RadiusCard))
-                        .background(colors.bgSurface)
-                        .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AsyncImage(
-                        model = item.contentUri,
-                        contentDescription = item.displayName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(item.displayName, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${formatBytes(item.sizeBytes)} · ${item.bucketName}", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.textSecondary, maxLines = 1)
-                    }
-                    IconButton(onClick = { onTrashItem(item) }) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Move to Bin", tint = colors.danger)
+        if (sorted.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No media matches this filter", style = MaterialTheme.typography.bodyLarge, color = colors.textSecondary)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(sorted, key = { it.id }) { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(AeroTokens.RadiusCard))
+                            .background(colors.bgSurface)
+                            .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AsyncImage(
+                            model = item.contentUri,
+                            contentDescription = item.displayName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.displayName, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${formatBytes(item.sizeBytes)} · ${item.bucketName}", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.textSecondary, maxLines = 1)
+                        }
+                        IconButton(onClick = { onTrashItem(item) }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Move to Bin", tint = colors.danger)
+                        }
                     }
                 }
             }
