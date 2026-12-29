@@ -18,7 +18,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
@@ -39,19 +37,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.PlayCircleOutline
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -62,7 +56,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,30 +63,6 @@ import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import kotlinx.coroutines.launch
-
-private data class WelcomeSlide(
-    val icon: ImageVector,
-    val title: String,
-    val subtitle: String,
-)
-
-private val welcomeSlides = listOf(
-    WelcomeSlide(
-        icon = Icons.Outlined.Speed,
-        title = "Instant Speed & Zero Bloat",
-        subtitle = "Hard cache cap, 120fps grid, and universal viewing including lossless .jxl images.",
-    ),
-    WelcomeSlide(
-        icon = Icons.Outlined.PlayCircleOutline,
-        title = "Pro Studio & All-Format Video",
-        subtitle = "Built-in GPU shader editor, 100+ compact micro-LUTs, Precision Cut & smooth playback.",
-    ),
-    WelcomeSlide(
-        icon = Icons.Outlined.Lock,
-        title = "True Offline Privacy",
-        subtitle = "XChaCha20-Poly1305 encrypted vault, strict fingerprint/face lock, decoy vault, and zero trackers.",
-    ),
-)
 
 /**
  * Full-screen edge-to-edge Welcome experience (DESIGN.md Section 4).
@@ -125,43 +94,30 @@ fun WelcomeScreen(
         } else {
             titleRise.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = AeroTokens.DurationMaskRise,
-                    easing = AeroTokens.EnterEasing,
-                ),
+                animationSpec = tween(AeroTokens.DurationMaskRise, easing = AeroTokens.EnterEasing),
             )
         }
     }
 
     val driftProgress by if (reducedMotion) {
-        remember { androidx.compose.runtime.mutableFloatStateOf(0.5f) }
+        remember { mutableFloatStateOf(0.5f) }
     } else {
         rememberInfiniteTransition(label = "ambientDrift").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 16000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
+            animationSpec = infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Reverse),
             label = "driftOffset",
         )
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.bgCanvas),
-    ) {
+    Box(modifier = Modifier.fillMaxSize().background(colors.bgCanvas)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val centerX = size.width * (0.28f + 0.44f * driftProgress)
             val centerY = size.height * (0.20f + 0.12f * (1f - driftProgress))
             val radius = maxOf(size.width, size.height) * 0.72f
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.12f),
-                        Color.Transparent,
-                    ),
+                    colors = listOf(colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.12f), Color.Transparent),
                     center = Offset(centerX, centerY),
                     radius = radius,
                 ),
@@ -179,13 +135,8 @@ fun WelcomeScreen(
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(
-                    onClick = { viewModel.completeOnboarding(onFinish) },
-                ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { viewModel.completeOnboarding(onFinish) }) {
                     Text("Skip", color = colors.textSecondary)
                 }
             }
@@ -194,9 +145,7 @@ fun WelcomeScreen(
 
             Column(
                 modifier = Modifier
-                    .graphicsLayer {
-                        translationY = (1f - titleRise.value) * 24f
-                    }
+                    .graphicsLayer { translationY = (1f - titleRise.value) * 24f }
                     .alpha(titleRise.value),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -217,55 +166,13 @@ fun WelcomeScreen(
 
             Spacer(Modifier.height(36.dp))
 
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxWidth(),
-            ) { page ->
-                val slide = welcomeSlides[page]
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(84.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(colors.bgSurface)
-                            .border(1.dp, colors.borderHairline, RoundedCornerShape(24.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = slide.icon,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(38.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(28.dp))
-                    Text(
-                        text = slide.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = colors.textPrimary,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = slide.subtitle,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.textSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
+                WelcomeSlideCard(slide = welcomeSlides[page])
             }
 
             Spacer(Modifier.height(28.dp))
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(welcomeSlides.size) { index ->
                     val active = pagerState.currentPage == index
                     val width by animateDpAsState(
@@ -279,9 +186,7 @@ fun WelcomeScreen(
                             .width(width)
                             .clip(CircleShape)
                             .background(if (active) colors.accent else colors.borderHairline)
-                            .clickable {
-                                scope.launch { pagerState.animateScrollToPage(index) }
-                            },
+                            .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
                     )
                 }
             }
@@ -314,19 +219,12 @@ fun WelcomeScreen(
                     if (isLastPage) {
                         permissionLauncher.launch(viewModel.requiredMediaPermissions())
                     } else {
-                        scope.launch {
-                            pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                        }
+                        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(AeroTokens.RadiusPill),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = colors.onAccent,
-                ),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
             ) {
                 Text(
                     text = if (isLastPage) "Start Exploring" else "Continue",

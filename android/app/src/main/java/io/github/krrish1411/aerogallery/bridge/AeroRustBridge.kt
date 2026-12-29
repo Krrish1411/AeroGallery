@@ -7,14 +7,15 @@ import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import uniffi.aero_gallery_core.decodeJxlToRgba
+import uniffi.aero_gallery_core.parseExifBytes
+import uniffi.aero_gallery_core.stripJpegMetadata
 
 /**
- * Clean Kotlin bridge wrapping `rust/aero-gallery-core` UniFFI bindings.
+ * Clean Kotlin bridge wrapping generated `uniffi.aero_gallery_core` bindings.
  *
- * When `libaero_gallery_core.so` is compiled by CI (`cargo ndk`) and loaded,
- * native Rust functions handle `.jxl` decoding, EXIF parsing/stripping, and
- * histogram calculation. Pure Kotlin fallbacks ensure graceful degradation on
- * JVM tests or non-native preview devices without crashing.
+ * Uses native Rust functions for `.jxl` decoding, lossless JPEG EXIF stripping,
+ * and structured EXIF parsing when `libaero_gallery_core.so` is loaded.
  */
 object AeroRustBridge {
 
@@ -62,26 +63,49 @@ object AeroRustBridge {
     )
 
     fun parseExifMetadata(path: String): ParsedMediaMetadata {
+        if (nativeLoaded) {
+            val nativeMeta = runCatching {
+                val file = File(path)
+                if (!file.exists()) return@runCatching null
+                val parsed = parseExifBytes(file.readBytes())
+                ParsedMediaMetadata(
+                    cameraMake = parsed.cameraMake,
+                    cameraModel = parsed.cameraModel,
+                    lensModel = parsed.lensModel,
+                    aperture = parsed.aperture,
+                    shutterSpeed = parsed.shutterSpeed,
+                    iso = parsed.iso,
+                    focalLength = parsed.focalLength,
+                    flash = parsed.flash,
+                    whiteBalance = parsed.whiteBalance,
+                    dateTaken = parsed.dateTaken,
+                    gpsLat = parsed.gpsLat,
+                    gpsLon = parsed.gpsLon,
+                    rawTags = parsed.rawTags.map { RawTagEntry(it.group, it.key, it.value) },
+                )
+            }.getOrNull()
+            if (nativeMeta != null) return nativeMeta
+        }
+
         return try {
             val exif = ExifInterface(path)
             val latLong = exif.latLong
             val tags = buildList {
-                addTagIfPresent(this, "Camera", "Make", exif.getAttribute(ExifInterface.TAG_MAKE))
-                addTagIfPresent(this, "Camera", "Model", exif.getAttribute(ExifInterface.TAG_MODEL))
-                addTagIfPresent(this, "Camera", "Lens", exif.getAttribute(ExifInterface.TAG_LENS_MODEL))
-                addTagIfPresent(this, "Camera", "Software", exif.getAttribute(ExifInterface.TAG_SOFTWARE))
-                addTagIfPresent(this, "Exposure", "Aperture", exif.getAttribute(ExifInterface.TAG_F_NUMBER)?.let { "f/$it" })
-                addTagIfPresent(this, "Exposure", "Shutter", exif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME))
-                addTagIfPresent(this, "Exposure", "ISO", exif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY))
-                addTagIfPresent(this, "Exposure", "Focal Length", exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH))
-                addTagIfPresent(this, "Exposure", "Flash", exif.getAttribute(ExifInterface.TAG_FLASH))
-                addTagIfPresent(this, "Exposure", "White Balance", exif.getAttribute(ExifInterface.TAG_WHITE_BALANCE))
-                addTagIfPresent(this, "Image", "Width", exif.getAttribute(ExifInterface.TAG_IMAGE_WIDTH))
-                addTagIfPresent(this, "Image", "Height", exif.getAttribute(ExifInterface.TAG_IMAGE_LENGTH))
-                addTagIfPresent(this, "Image", "Orientation", exif.getAttribute(ExifInterface.TAG_ORIENTATION))
-                addTagIfPresent(this, "Image", "Color Space", exif.getAttribute(ExifInterface.TAG_COLOR_SPACE))
-                addTagIfPresent(this, "Date", "DateTime Original", exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
-                addTagIfPresent(this, "Date", "DateTime Digitized", exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED))
+                addTag(this, "Camera", "Make", exif.getAttribute(ExifInterface.TAG_MAKE))
+                addTag(this, "Camera", "Model", exif.getAttribute(ExifInterface.TAG_MODEL))
+                addTag(this, "Camera", "Lens", exif.getAttribute(ExifInterface.TAG_LENS_MODEL))
+                addTag(this, "Camera", "Software", exif.getAttribute(ExifInterface.TAG_SOFTWARE))
+                addTag(this, "Exposure", "Aperture", exif.getAttribute(ExifInterface.TAG_F_NUMBER)?.let { "f/$it" })
+                addTag(this, "Exposure", "Shutter", exif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME))
+                addTag(this, "Exposure", "ISO", exif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY))
+                addTag(this, "Exposure", "Focal Length", exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH))
+                addTag(this, "Exposure", "Flash", exif.getAttribute(ExifInterface.TAG_FLASH))
+                addTag(this, "Exposure", "White Balance", exif.getAttribute(ExifInterface.TAG_WHITE_BALANCE))
+                addTag(this, "Image", "Width", exif.getAttribute(ExifInterface.TAG_IMAGE_WIDTH))
+                addTag(this, "Image", "Height", exif.getAttribute(ExifInterface.TAG_IMAGE_LENGTH))
+                addTag(this, "Image", "Orientation", exif.getAttribute(ExifInterface.TAG_ORIENTATION))
+                addTag(this, "Image", "Color Space", exif.getAttribute(ExifInterface.TAG_COLOR_SPACE))
+                addTag(this, "Date", "DateTime Original", exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
                 if (latLong != null) {
                     add(RawTagEntry("GPS", "Latitude", "%.6f".format(latLong[0])))
                     add(RawTagEntry("GPS", "Longitude", "%.6f".format(latLong[1])))
@@ -149,46 +173,89 @@ object AeroRustBridge {
         return RgbHistogram(red, green, blue, luma)
     }
 
+    /**
+     * Strips EXIF/XMP/IPTC/GPS metadata into [destination].
+     * Uses 100% lossless Rust segment stripping for JPEG when native core is loaded,
+     * preserves PNG format, and decodes `.jxl` via Rust `jxl-oxide`.
+     */
     fun stripExifToFile(source: File, destination: File): Boolean {
         return try {
-            val opts = BitmapFactory.Options().apply {
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val bitmap = BitmapFactory.decodeFile(source.absolutePath, opts) ?: return false
             destination.parentFile?.mkdirs()
-            destination.outputStream().use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
+            val ext = source.extension.lowercase()
+            when {
+                ext in setOf("jpg", "jpeg") && nativeLoaded -> {
+                    val stripped = stripJpegMetadata(source.readBytes())
+                    destination.writeBytes(stripped)
+                }
+
+                ext == "jxl" -> {
+                    val bitmap = decodeJxlPlaceholderOrNative(source.readBytes(), 4096) ?: return false
+                    destination.outputStream().use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
+                    }
+                    bitmap.recycle()
+                }
+
+                ext == "png" -> {
+                    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                    val bitmap = BitmapFactory.decodeFile(source.absolutePath, opts) ?: return false
+                    destination.outputStream().use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    bitmap.recycle()
+                }
+
+                else -> {
+                    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                    val bitmap = BitmapFactory.decodeFile(source.absolutePath, opts) ?: return false
+                    destination.outputStream().use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
+                    }
+                    bitmap.recycle()
+                }
             }
-            bitmap.recycle()
-            true
+            destination.exists() && destination.length() > 0L
         } catch (_: Exception) {
+            destination.delete()
             false
         }
     }
 
     /**
-     * Decodes a `.jxl` file into a Bitmap via the Rust `jxl-oxide` core when available.
-     * Falls back cleanly if the image cannot be decoded on the current runtime.
+     * Decodes a `.jxl` byte buffer via Rust `jxl-oxide` (`decodeJxlToRgba`).
+     * Downscales cleanly if dimensions exceed [maxDimension].
      */
     fun decodeJxlPlaceholderOrNative(bytes: ByteArray, maxDimension: Int): Bitmap? {
-        if (bytes.isEmpty() || maxDimension <= 0) return null
+        if (bytes.isEmpty() || maxDimension <= 0 || !nativeLoaded) return null
         return try {
-            val buf = ByteBuffer.wrap(bytes)
-            BitmapFactory.decodeByteArray(buf.array(), 0, buf.remaining())
+            val decoded = decodeJxlToRgba(bytes)
+            val width = decoded.width.toInt()
+            val height = decoded.height.toInt()
+            if (width <= 0 || height <= 0) return null
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(decoded.rgba))
+            if (width > maxDimension || height > maxDimension) {
+                val ratio = minOf(maxDimension.toFloat() / width, maxDimension.toFloat() / height)
+                val scaledW = (width * ratio).toInt().coerceAtLeast(1)
+                val scaledH = (height * ratio).toInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(bitmap, scaledW, scaledH, true)
+                bitmap.recycle()
+                scaled
+            } else {
+                bitmap
+            }
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun addTagIfPresent(
+    private fun addTag(
         target: MutableList<RawTagEntry>,
         group: String,
         key: String,
         value: String?,
     ) {
-        if (!value.isNullOrBlank()) {
-            target.add(RawTagEntry(group, key, value))
-        }
+        if (!value.isNullOrBlank()) target.add(RawTagEntry(group, key, value))
     }
 
     private fun formatShutter(raw: String?): String? {
@@ -199,13 +266,10 @@ object AeroRustBridge {
 
     private fun formatFocalLength(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
-        return if (raw.contains("/")) {
-            val parts = raw.split("/")
-            val num = parts.getOrNull(0)?.toDoubleOrNull() ?: return raw
-            val den = parts.getOrNull(1)?.toDoubleOrNull() ?: return raw
-            if (den == 0.0) raw else "${"%.0f".format(num / den)}mm"
-        } else {
-            "${raw}mm"
-        }
+        if (!raw.contains("/")) return "${raw}mm"
+        val parts = raw.split("/")
+        val num = parts.getOrNull(0)?.toDoubleOrNull() ?: return raw
+        val den = parts.getOrNull(1)?.toDoubleOrNull() ?: return raw
+        return if (den == 0.0) raw else "${"%.0f".format(num / den)}mm"
     }
 }

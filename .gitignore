@@ -28,6 +28,7 @@ release-keystore.b64
 rust/target/
 **/target/
 **/*.rs.bk
+android/app/src/main/java/uniffi/
 
 # OS & Editor
 .DS_Store

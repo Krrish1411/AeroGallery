@@ -8,6 +8,10 @@ description = "OS-agnostic Rust core engine for Aero Gallery (JXL, XChaCha20 Vau
 crate-type = ["cdylib", "rlib"]
 name = "aero_gallery_core"
 
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
 [dependencies]
 # FFI Bridge
 uniffi = { version = "0.28", features = ["cli"] }

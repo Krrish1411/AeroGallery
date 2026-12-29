@@ -1,8 +1,9 @@
 package io.github.krrish1411.aerogallery.data
 
 import android.net.Uri
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 data class MediaItem(
@@ -31,10 +32,12 @@ data class MediaItem(
             bucketName.equals("Screenshots", ignoreCase = true)
 
     val monthYearKey: String
-        get() = monthFormatter.format(Date(dateAddedSec * 1000L))
+        get() = monthFormatter.format(Instant.ofEpochSecond(dateAddedSec))
 
     companion object {
-        private val monthFormatter = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+        private val monthFormatter = DateTimeFormatter
+            .ofPattern("MMMM yyyy", Locale.getDefault())
+            .withZone(ZoneId.systemDefault())
     }
 }
 

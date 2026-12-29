@@ -3,7 +3,9 @@ package io.github.krrish1411.aerogallery.ui.photos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,10 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.data.MediaFilter
@@ -59,6 +60,8 @@ fun PhotosScreen(
     media: List<MediaItem>,
     gridColumns: Int,
     showJxlBadge: Boolean,
+    activeFolderName: String? = null,
+    onClearFolder: () -> Unit = {},
     onColumnsChange: (Int) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     onShareSelected: (List<MediaItem>) -> Unit,
@@ -84,9 +87,7 @@ fun PhotosScreen(
         }
     }
 
-    val grouped = remember(filtered) {
-        filtered.groupBy { it.monthYearKey }
-    }
+    val grouped = remember(filtered) { filtered.groupBy { it.monthYearKey } }
     val monthLabels = remember(grouped) { grouped.keys.toList() }
     val inSelection = selectedIds.isNotEmpty()
 
@@ -97,7 +98,6 @@ fun PhotosScreen(
             .statusBarsPadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Clean header or selection bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -117,11 +117,28 @@ fun PhotosScreen(
                         )
                     }
                 } else {
-                    Text(
-                        text = "Photos",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = colors.textPrimary,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Photos",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = colors.textPrimary,
+                        )
+                        if (activeFolderName != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+                                    .background(colors.bgSurfaceAlt)
+                                    .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
+                                    .clickable { onClearFolder() }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(activeFolderName, style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+                                Icon(Icons.Outlined.Close, contentDescription = "Clear folder", tint = colors.textSecondary, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
                     Text(
                         text = "${filtered.size} items",
                         style = MaterialTheme.typography.labelMedium.tnum(),
@@ -130,7 +147,6 @@ fun PhotosScreen(
                 }
             }
 
-            // Compact filter chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -142,6 +158,7 @@ fun PhotosScreen(
                     val selected = activeFilter == filter
                     Box(
                         modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
                             .clip(RoundedCornerShape(AeroTokens.RadiusPill))
                             .background(if (selected) colors.accent else colors.bgSurfaceAlt)
                             .border(
@@ -150,7 +167,8 @@ fun PhotosScreen(
                                 shape = RoundedCornerShape(AeroTokens.RadiusPill),
                             )
                             .clickable { activeFilter = filter }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = filter.label,
@@ -163,7 +181,7 @@ fun PhotosScreen(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
             if (filtered.isEmpty()) {
                 Box(
@@ -171,24 +189,11 @@ fun PhotosScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Outlined.PhotoLibrary,
-                            contentDescription = null,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(44.dp),
-                        )
+                        Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(44.dp))
                         Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "No media found",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary,
-                        )
+                        Text("No media found", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Grant media access or try another filter.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary,
-                        )
+                        Text("Grant media access or try another filter.", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                     }
                 }
             } else {
@@ -198,15 +203,26 @@ fun PhotosScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(gridColumns) {
-                            detectTransformGestures { _, _, zoom, _ ->
-                                zoomAccumulator *= zoom
-                                if (zoomAccumulator > 1.28f && gridColumns > 2) {
-                                    onColumnsChange(gridColumns - 1)
-                                    zoomAccumulator = 1f
-                                } else if (zoomAccumulator < 0.78f && gridColumns < 5) {
-                                    onColumnsChange(gridColumns + 1)
-                                    zoomAccumulator = 1f
-                                }
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                do {
+                                    val event = awaitPointerEvent()
+                                    if (event.changes.count { it.pressed } >= 2) {
+                                        val zoom = event.calculateZoom()
+                                        if (zoom != 1f) {
+                                            zoomAccumulator *= zoom
+                                            if (zoomAccumulator > 1.28f && gridColumns > 2) {
+                                                onColumnsChange(gridColumns - 1)
+                                                zoomAccumulator = 1f
+                                            } else if (zoomAccumulator < 0.78f && gridColumns < 5) {
+                                                onColumnsChange(gridColumns + 1)
+                                                zoomAccumulator = 1f
+                                            }
+                                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                        }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                                zoomAccumulator = 1f
                             }
                         },
                     contentPadding = PaddingValues(
@@ -223,9 +239,7 @@ fun PhotosScreen(
                                 text = month,
                                 style = MaterialTheme.typography.titleMedium.tnum(),
                                 color = colors.textPrimary,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                             )
                         }
                         items(items = itemsInMonth, key = { it.id }) { item ->
@@ -250,47 +264,25 @@ fun PhotosScreen(
         }
 
         if (filtered.isNotEmpty()) {
+            val totalGridItems = (filtered.size + grouped.size).coerceAtLeast(1)
             TimelineScrubber(
                 monthLabels = monthLabels,
                 onScrollToFraction = { fraction ->
-                    val target = (fraction * filtered.lastIndex).toInt().coerceIn(0, filtered.lastIndex)
+                    val target = (fraction * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
                     scope.launch { gridState.scrollToItem(target) }
                 },
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(top = 112.dp, bottom = 16.dp),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(top = 112.dp, bottom = 16.dp),
             )
         }
 
         if (inSelection) {
             val selectedItems = filtered.filter { selectedIds.contains(it.id) }
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp)
-                    .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                    .background(colors.bgSurface)
-                    .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { onShareSelected(selectedItems) }) {
-                    Icon(Icons.Outlined.Share, contentDescription = "Share", tint = colors.textPrimary)
-                }
-                IconButton(onClick = {
-                    onFavoriteSelected(selectedItems)
-                    selectedIds = emptySet()
-                }) {
-                    Icon(Icons.Outlined.FavoriteBorder, contentDescription = "Favorite", tint = colors.textPrimary)
-                }
-                IconButton(onClick = {
-                    onDeleteSelected(selectedItems)
-                    selectedIds = emptySet()
-                }) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = colors.danger)
-                }
-            }
+            PhotosSelectionBar(
+                onShare = { onShareSelected(selectedItems) },
+                onFavorite = { onFavoriteSelected(selectedItems); selectedIds = emptySet() },
+                onDelete = { onDeleteSelected(selectedItems); selectedIds = emptySet() },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }

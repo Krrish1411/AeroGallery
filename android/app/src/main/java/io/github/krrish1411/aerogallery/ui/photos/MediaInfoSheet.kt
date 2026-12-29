@@ -1,13 +1,8 @@
 package io.github.krrish1411.aerogallery.ui.photos
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,9 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge
@@ -117,12 +110,7 @@ fun MediaInfoSheet(
 
             SvgHistogramChart(histogram = histogram)
 
-            val exposureStrip = listOfNotNull(
-                metadata.aperture,
-                metadata.shutterSpeed,
-                metadata.iso,
-                metadata.focalLength,
-            )
+            val exposureStrip = listOfNotNull(metadata.aperture, metadata.shutterSpeed, metadata.iso, metadata.focalLength)
             if (exposureStrip.isNotEmpty() || metadata.cameraModel != null) {
                 InfoCard {
                     metadata.cameraModel?.let {
@@ -157,18 +145,11 @@ fun MediaInfoSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = item.path,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Text(item.path, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
-                        copyText(context, "Path", item.path)
+                        copyTextToClipboard(context, "Path", item.path)
                         copiedLabel = "Path copied"
-                    }) {
-                        Text("Copy")
-                    }
+                    }) { Text("Copy") }
                 }
                 copiedLabel?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = colors.success)
@@ -181,7 +162,7 @@ fun MediaInfoSheet(
                     InfoRow("GPS", coords)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = {
-                            copyText(context, "GPS", coords)
+                            copyTextToClipboard(context, "GPS", coords)
                             copiedLabel = "GPS copied"
                         }) { Text("Copy Coords") }
                         TextButton(onClick = {
@@ -217,84 +198,26 @@ fun MediaInfoSheet(
                 }
                 sha256?.let {
                     Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall.tnum(),
-                        color = colors.textSecondary,
-                    )
+                    Text(it, style = MaterialTheme.typography.labelSmall.tnum(), color = colors.textSecondary)
                 }
             }
 
             if (metadata.rawTags.isNotEmpty()) {
                 InfoCard {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showRawTags = !showRawTags },
+                        modifier = Modifier.fillMaxWidth().clickable { showRawTags = !showRawTags },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "All Raw Tags (${metadata.rawTags.size})",
-                            style = MaterialTheme.typography.labelLarge.tnum(),
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = if (showRawTags) "Hide" else "Expand",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.accent,
-                        )
+                        Text("All Raw Tags (${metadata.rawTags.size})", style = MaterialTheme.typography.labelLarge.tnum(), color = colors.textPrimary)
+                        Text(if (showRawTags) "Hide" else "Expand", style = MaterialTheme.typography.labelMedium, color = colors.accent)
                     }
                     if (showRawTags) {
                         Spacer(Modifier.height(8.dp))
-                        metadata.rawTags.forEach { tag ->
-                            InfoRow("${tag.group} · ${tag.key}", tag.value)
-                        }
+                        metadata.rawTags.forEach { tag -> InfoRow("${tag.group} · ${tag.key}", tag.value) }
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun InfoCard(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(AeroTokens.RadiusCard))
-            .background(Aero.colors.bgSurfaceAlt)
-            .border(1.dp, Aero.colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
-            .padding(14.dp),
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun InfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Aero.colors.textSecondary,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium).tnum(),
-            color = Aero.colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-private fun copyText(context: Context, label: String, text: String) {
-    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    cb?.setPrimaryClip(ClipData.newPlainText(label, text))
 }

@@ -12,7 +12,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -119,5 +126,35 @@ private fun CornerPill(text: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.labelSmall.tnum(),
             color = Color.White,
         )
+    }
+}
+
+@Composable
+fun PhotosSelectionBar(
+    onShare: () -> Unit,
+    onFavorite: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Aero.colors
+    Row(
+        modifier = modifier
+            .padding(bottom = 16.dp)
+            .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+            .background(colors.bgSurface)
+            .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onShare) {
+            Icon(Icons.Outlined.Share, contentDescription = "Share", tint = colors.textPrimary)
+        }
+        IconButton(onClick = onFavorite) {
+            Icon(Icons.Outlined.FavoriteBorder, contentDescription = "Favorite", tint = colors.textPrimary)
+        }
+        IconButton(onClick = onDelete) {
+            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = colors.danger)
+        }
     }
 }

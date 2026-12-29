@@ -4,6 +4,7 @@ import android.app.Application
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
@@ -12,6 +13,7 @@ import io.github.krrish1411.aerogallery.data.AeroDatabase
 import io.github.krrish1411.aerogallery.data.AeroPreferences
 import io.github.krrish1411.aerogallery.data.HardCacheManager
 import io.github.krrish1411.aerogallery.data.MediaRepository
+import okio.Path.Companion.toOkioPath
 
 class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
 
@@ -41,6 +43,12 @@ class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
             .memoryCache {
                 MemoryCache.Builder()
                     .maxSizePercent(context, 0.08)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheManager.getThumbCacheDir().toOkioPath())
+                    .maxSizeBytes(100L * 1024L * 1024L)
                     .build()
             }
             .crossfade(120)

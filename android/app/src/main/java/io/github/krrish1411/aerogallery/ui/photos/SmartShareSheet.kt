@@ -55,6 +55,7 @@ fun SmartShareSheet(
     defaultShareJxlAsJpg: Boolean,
     defaultStripExif: Boolean,
     cacheManager: HardCacheManager,
+    onShareError: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = Aero.colors
@@ -137,7 +138,14 @@ fun SmartShareSheet(
                     if (working) return@Button
                     working = true
                     scope.launch {
-                        launchShareIntent(context, items, cacheManager, shareAsJpg, stripExif)
+                        launchShareIntent(
+                            context = context,
+                            items = items,
+                            cacheManager = cacheManager,
+                            shareAsJpg = shareAsJpg,
+                            stripExif = stripExif,
+                            onShareError = onShareError,
+                        )
                         working = false
                         onDismiss()
                     }
@@ -187,31 +195,53 @@ private suspend fun launchShareIntent(
     cacheManager: HardCacheManager,
     shareAsJpg: Boolean,
     stripExif: Boolean,
+    onShareError: (String) -> Unit,
 ) = withContext(Dispatchers.IO) {
     val tmpDir = cacheManager.getShareTempDir()
     val uris = ArrayList<android.net.Uri>(items.size)
+    val mimeTypes = ArrayList<String>(items.size)
     val authority = "${context.packageName}.fileprovider"
+    var failedSanitizeCount = 0
 
     for (item in items) {
         val needsSanitize = !item.isVideo && (stripExif || (item.isJxl && shareAsJpg))
         if (needsSanitize) {
             val source = File(item.path)
             val baseName = source.nameWithoutExtension.ifBlank { "aero_share_${item.id}" }
-            val ext = if (shareAsJpg && item.isJxl) "jpg" else source.extension.ifBlank { "jpg" }
+            val ext = when {
+                item.isJxl && shareAsJpg -> "jpg"
+                source.extension.lowercase() == "png" -> "png"
+                else -> "jpg"
+            }
             val dest = File(tmpDir, "${baseName}_clean.$ext")
             val ok = AeroRustBridge.stripExifToFile(source, dest)
-            if (ok && dest.exists()) {
+            if (ok && dest.exists() && dest.length() > 0L) {
                 uris.add(FileProvider.getUriForFile(context, authority, dest))
-                continue
+                mimeTypes.add(if (ext == "png") "image/png" else "image/jpeg")
+            } else if (stripExif) {
+                // Privacy invariant: NEVER fall back to unstripped original URI
+                failedSanitizeCount++
+            } else {
+                uris.add(item.contentUri)
+                mimeTypes.add(item.mimeType.ifBlank { "*/*" })
             }
+        } else {
+            uris.add(item.contentUri)
+            mimeTypes.add(item.mimeType.ifBlank { "*/*" })
         }
-        uris.add(item.contentUri)
     }
 
     withContext(Dispatchers.Main) {
+        if (uris.isEmpty()) {
+            onShareError("Could not strip metadata safely — share cancelled to protect privacy.")
+            return@withContext
+        }
+        if (failedSanitizeCount > 0) {
+            onShareError("Skipped $failedSanitizeCount item(s) whose metadata could not be stripped.")
+        }
         val intent = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).apply {
-                type = if (shareAsJpg && items.first().isJxl) "image/jpeg" else items.first().mimeType.ifBlank { "*/*" }
+                type = mimeTypes.firstOrNull().orEmpty().ifBlank { "*/*" }
                 putExtra(Intent.EXTRA_STREAM, uris.first())
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }

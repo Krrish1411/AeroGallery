@@ -151,7 +151,12 @@ class MediaRepository(
             if (source.exists()) {
                 val target = File(binDir, "${System.currentTimeMillis()}_${item.displayName}")
                 source.copyTo(target, overwrite = true)
-                source.delete()
+                val deleted = source.delete() ||
+                    runCatching { context.contentResolver.delete(item.contentUri, null, null) > 0 }.getOrDefault(false)
+                if (!deleted) {
+                    target.delete()
+                    return@withContext false
+                }
                 dao.insertBinItem(
                     RecycleBinEntity(
                         originalMediaId = item.id,
@@ -177,6 +182,12 @@ class MediaRepository(
                 dest.parentFile?.mkdirs()
                 binFile.copyTo(dest, overwrite = true)
                 binFile.delete()
+                android.media.MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(dest.absolutePath),
+                    arrayOf(entry.mimeType.ifBlank { null }),
+                    null,
+                )
             }
             dao.deleteBinItem(entry.id)
             true
@@ -186,6 +197,18 @@ class MediaRepository(
     suspend fun emptyRecycleBin() = withContext(Dispatchers.IO) {
         binDir.listFiles()?.forEach { it.deleteRecursively() }
         dao.clearBinTable()
+    }
+
+    suspend fun purgeExpiredBinItems(autoPurgeDays: Int) = withContext(Dispatchers.IO) {
+        if (autoPurgeDays <= 0) return@withContext
+        val cutoffMs = System.currentTimeMillis() - autoPurgeDays * 86_400_000L
+        val entries = dao.observeRecycleBin().first()
+        for (entry in entries) {
+            if (entry.trashedAtMs < cutoffMs) {
+                File(entry.binFilePath).delete()
+                dao.deleteBinItem(entry.id)
+            }
+        }
     }
 
     suspend fun toggleHideFolder(bucketId: String, path: String, hide: Boolean) {

@@ -156,7 +156,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(6.dp))
             SlidingSegmentedPill(
                 options = windows.map { if (it == 0) "Manual" else "${it}d" },
-                selectedIndex = windows.indexOf(settings.recycleBinDays).coerceAtLeast(1),
+                selectedIndex = windows.indexOf(settings.recycleBinDays).let { if (it < 0) 1 else it },
                 onSelected = { onRecycleBinDaysChange(windows[it]) },
             )
         }

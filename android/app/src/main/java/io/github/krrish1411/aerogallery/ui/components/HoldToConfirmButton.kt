@@ -20,8 +20,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +58,7 @@ fun HoldToConfirmButton(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f) }
+    val currentOnConfirmed by rememberUpdatedState(onConfirmed)
 
     val shape = RoundedCornerShape(AeroTokens.RadiusPill)
 
@@ -84,7 +87,7 @@ fun HoldToConfirmButton(
                                 ),
                             )
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onConfirmed()
+                            currentOnConfirmed()
                             progress.snapTo(0f)
                         }
                         val released = tryAwaitRelease()
@@ -109,7 +112,7 @@ fun HoldToConfirmButton(
 
         val contentColor = when {
             !enabled -> colors.textSecondary
-            progress.value > 0.52f -> Color.White
+            progress.value > 0.52f -> if (colors.isDark) Color(0xFF1C0606) else Color.White
             else -> colors.danger
         }
 

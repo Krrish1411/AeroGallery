@@ -60,6 +60,14 @@ jobs:
           cargo test --all-targets
           cargo ndk -t arm64-v8a -o ../../android/app/src/main/jniLibs build --release
 
+      - name: Generate UniFFI Kotlin Bindings
+        working-directory: rust/aero-gallery-core
+        run: |
+          cargo run --bin uniffi-bindgen -- generate \
+            --library ../../android/app/src/main/jniLibs/arm64-v8a/libaero_gallery_core.so \
+            --language kotlin \
+            --out-dir ../../android/app/src/main/java
+
       - name: Decode Release Keystore (Ephemeral)
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

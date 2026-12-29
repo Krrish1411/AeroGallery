@@ -17,11 +17,14 @@ class HardCacheManager(
     context: Context,
     private val preferences: AeroPreferences,
 ) {
-    private val thumbCacheDir = File(context.cacheDir, "aero_thumbs").apply { mkdirs() }
-    private val shareTmpDir = File(context.cacheDir, "share_tmp").apply { mkdirs() }
+    private val appContext = context.applicationContext
+    private val thumbCacheDir = File(appContext.cacheDir, "aero_thumbs").apply { mkdirs() }
+    private val shareTmpDir = File(appContext.cacheDir, "share_tmp").apply { mkdirs() }
 
     private val _usageBytes = MutableStateFlow(0L)
     val usageBytes: StateFlow<Long> = _usageBytes.asStateFlow()
+
+    fun getThumbCacheDir(): File = thumbCacheDir.apply { mkdirs() }
 
     suspend fun refreshUsage() = withContext(Dispatchers.IO) {
         _usageBytes.value = computeDirectorySize(thumbCacheDir) + computeDirectorySize(shareTmpDir)
@@ -52,9 +55,14 @@ class HardCacheManager(
 
     suspend fun purgeAllCache(): Long = withContext(Dispatchers.IO) {
         val before = computeDirectorySize(thumbCacheDir) + computeDirectorySize(shareTmpDir)
+        runCatching {
+            val loader = coil3.SingletonImageLoader.get(appContext)
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
+        }
         clearDirectory(thumbCacheDir)
         clearDirectory(shareTmpDir)
-        _usageBytes.value = 0L
+        refreshUsage()
         before
     }
 
