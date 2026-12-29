@@ -1,18 +1,139 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M34,34h40v40h-40z"
-        android:strokeWidth="4"
-        android:strokeColor="#FFFFFF" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M40,66l11,-14l8,10l6,-7l9,11z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M45,45m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+
+    <!-- Back Fanned Photo Card (-13 deg) -->
+    <group
+        android:pivotX="47"
+        android:pivotY="54"
+        android:rotation="-13">
+
+        <!-- Soft elevation shadow -->
+        <path
+            android:fillColor="#26120B"
+            android:fillAlpha="0.16"
+            android:pathData="M31.5,32.5 H63.5 A4.5,4.5 0 0,1 68,37 V73.5 A4.5,4.5 0 0,1 63.5,78 H31.5 A4.5,4.5 0 0,1 27,73.5 V37 A4.5,4.5 0 0,1 31.5,32.5 Z" />
+
+        <!-- Glossy white back card body -->
+        <path android:pathData="M30.5,31 H62.5 A4.5,4.5 0 0,1 67,35.5 V72 A4.5,4.5 0 0,1 62.5,76.5 H30.5 A4.5,4.5 0 0,1 26,72 V35.5 A4.5,4.5 0 0,1 30.5,31 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="26"
+                    android:startY="31"
+                    android:endX="67"
+                    android:endY="76.5">
+                    <item android:offset="0.0" android:color="#FFFFFF" />
+                    <item android:offset="1.0" android:color="#EDF0F5" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Front Fanned Photo Card (+9 deg) -->
+    <group
+        android:pivotX="59"
+        android:pivotY="56"
+        android:rotation="9">
+
+        <!-- Soft elevation shadow -->
+        <path
+            android:fillColor="#26120B"
+            android:fillAlpha="0.20"
+            android:pathData="M41.5,34 H76.5 A4.5,4.5 0 0,1 81,38.5 V76 A4.5,4.5 0 0,1 76.5,80.5 H41.5 A4.5,4.5 0 0,1 37,76 V38.5 A4.5,4.5 0 0,1 41.5,34 Z" />
+
+        <!-- Glossy white Polaroid card frame -->
+        <path android:pathData="M40.5,32.5 H75.5 A4.5,4.5 0 0,1 80,37 V74.5 A4.5,4.5 0 0,1 75.5,79 H40.5 A4.5,4.5 0 0,1 36,74.5 V37 A4.5,4.5 0 0,1 40.5,32.5 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="36"
+                    android:startY="32.5"
+                    android:endX="80"
+                    android:endY="79">
+                    <item android:offset="0.0" android:color="#FFFFFF" />
+                    <item android:offset="0.85" android:color="#F6F7FA" />
+                    <item android:offset="1.0" android:color="#EAECEF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Clipped Inner Photo Viewport (thicker bottom chin) -->
+        <group>
+            <clip-path android:pathData="M42.5,36 H73.5 A2.5,2.5 0 0,1 76,38.5 V66 A2.5,2.5 0 0,1 73.5,68.5 H42.5 A2.5,2.5 0 0,1 40,66 V38.5 A2.5,2.5 0 0,1 42.5,36 Z" />
+
+            <!-- Warm cream-peach sky -->
+            <path android:pathData="M40,36 H76 V68.5 H40 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="44"
+                        android:startY="36"
+                        android:endX="72"
+                        android:endY="68.5">
+                        <item android:offset="0.0" android:color="#FCE0C2" />
+                        <item android:offset="0.48" android:color="#FFF3E3" />
+                        <item android:offset="1.0" android:color="#F8D2A6" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- Distant soft peach dune wave -->
+            <path android:pathData="M39,53 C47,48 54,56 62,55 C68,54 72,50 77,51 L77,69 L39,69 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="40"
+                        android:startY="50"
+                        android:endX="76"
+                        android:endY="64">
+                        <item android:offset="0.0" android:color="#F7C992" />
+                        <item android:offset="1.0" android:color="#E89D5A" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- Middle rich golden-amber horizon wave -->
+            <path android:pathData="M39,50 C47,47 52,55 60,59 C66,62 71,56 77,55 L77,69 L39,69 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="40"
+                        android:startY="49"
+                        android:endX="76"
+                        android:endY="67">
+                        <item android:offset="0.0" android:color="#F4B266" />
+                        <item android:offset="0.55" android:color="#E58C44" />
+                        <item android:offset="1.0" android:color="#F3B873" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- Foreground luminous cream-gold wave -->
+            <path android:pathData="M39,56 C46,54 51,60 58,63 C65,66 71,60 77,59 L77,69 L39,69 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:type="linear"
+                        android:startX="42"
+                        android:startY="55"
+                        android:endX="74"
+                        android:endY="69">
+                        <item android:offset="0.0" android:color="#FFE8C8" />
+                        <item android:offset="0.55" android:color="#F7C588" />
+                        <item android:offset="1.0" android:color="#E59852" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- Diagonal glossy glass sheen across upper-left photo window -->
+            <path
+                android:fillColor="#FFFFFF"
+                android:fillAlpha="0.22"
+                android:pathData="M40,36 H63 L46,68.5 H40 Z" />
+        </group>
+    </group>
 </vector>
