@@ -1,5 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.tools
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -26,36 +28,44 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.formatBytes
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Isolated Smart Swipe Cleanup Workspace (STRICTLY inside Tools -> Smart Swipe Cleanup).
- * Freezes session deck snapshot so refreshing MediaStore never skips items.
- * Undo genuinely restores trashed files from Recycle Bin.
+ * Isolated Smart Swipe Cleanup Workspace with stacked deck, spring physics,
+ * 4-card image preloading, KEEP/TRASH stamps & haptic threshold tick.
  */
 @Composable
 fun SmartSwipeCleanupScreen(
@@ -65,31 +75,43 @@ fun SmartSwipeCleanupScreen(
     onRestoreLastTrashed: suspend (MediaItem) -> Unit,
 ) {
     val colors = Aero.colors
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+
     val sessionDeck = remember { media.filterNot { it.path.contains("/.avlt/") } }
     var currentIndex by remember { mutableIntStateOf(0) }
-    var dragX by remember { mutableFloatStateOf(0f) }
     var cleanedBytes by remember { mutableLongStateOf(0L) }
+    var crossedThreshold by remember { mutableStateOf(false) }
+    val dragX = remember { Animatable(0f) }
     val history = remember { mutableStateListOf<Triple<Int, MediaItem, Boolean>>() }
 
     val currentItem = sessionDeck.getOrNull(currentIndex)
+    val nextItem = sessionDeck.getOrNull(currentIndex + 1)
 
-    val handleTrash: (MediaItem) -> Unit = { item ->
-        scope.launch {
-            val moved = onTrashItem(item)
-            if (moved) {
-                history.add(Triple(currentIndex, item, true))
-                cleanedBytes += item.sizeBytes
-            } else {
-                history.add(Triple(currentIndex, item, false))
-            }
-            currentIndex++
+    // Preload next 4 cards into RAM cache for instant 0ms swaps
+    LaunchedEffect(currentIndex) {
+        val loader = SingletonImageLoader.get(context)
+        for (i in 1..4) {
+            val upcoming = sessionDeck.getOrNull(currentIndex + i) ?: break
+            loader.enqueue(ImageRequest.Builder(context).data(upcoming.contentUri).size(1080).build())
         }
     }
 
-    val handleKeep: (MediaItem) -> Unit = { item ->
-        history.add(Triple(currentIndex, item, false))
-        currentIndex++
+    val commitSwipe: (MediaItem, Boolean) -> Unit = { item, trash ->
+        scope.launch {
+            dragX.animateTo(if (trash) -1200f else 1200f, spring(dampingRatio = 0.85f, stiffness = 420f))
+            if (trash) {
+                val moved = onTrashItem(item)
+                history.add(Triple(currentIndex, item, moved))
+                if (moved) cleanedBytes += item.sizeBytes
+            } else {
+                history.add(Triple(currentIndex, item, false))
+            }
+            dragX.snapTo(0f)
+            crossedThreshold = false
+            currentIndex++
+        }
     }
 
     Column(
@@ -129,51 +151,89 @@ fun SmartSwipeCleanupScreen(
                     Text("${formatBytes(cleanedBytes)} moved to Recycle Bin", style = MaterialTheme.typography.bodyLarge.tnum(), color = colors.textSecondary)
                 }
             } else {
-                Column(
+                val progress = (abs(dragX.value) / 220f).coerceIn(0f, 1f)
+
+                // Next card underneath smoothly scaling up
+                if (nextItem != null) {
+                    val scale = 0.94f + 0.06f * progress
+                    Box(
+                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale }
+                            .clip(RoundedCornerShape(AeroTokens.RadiusSheetTop)).background(colors.bgSurfaceAlt),
+                    ) {
+                        AsyncImage(model = nextItem.contentUri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
+                }
+
+                // Active draggable top card
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .offset { IntOffset(dragX.roundToInt(), 0) }
-                        .graphicsLayer { rotationZ = (dragX / 45f).coerceIn(-12f, 12f) }
+                        .offset { IntOffset(dragX.value.roundToInt(), 0) }
+                        .graphicsLayer { rotationZ = (dragX.value / 42f).coerceIn(-14f, 14f) }
                         .clip(RoundedCornerShape(AeroTokens.RadiusSheetTop))
                         .background(colors.bgSurface)
                         .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusSheetTop))
                         .pointerInput(currentItem.id) {
                             detectHorizontalDragGestures(
-                                onHorizontalDrag = { _, delta -> dragX += delta },
+                                onHorizontalDrag = { _, delta ->
+                                    val nextVal = dragX.value + delta
+                                    scope.launch { dragX.snapTo(nextVal) }
+                                    val over = abs(nextVal) >= 180f
+                                    if (over && !crossedThreshold) {
+                                        crossedThreshold = true
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    } else if (!over) {
+                                        crossedThreshold = false
+                                    }
+                                },
                                 onDragEnd = {
                                     when {
-                                        dragX < -180f -> handleTrash(currentItem)
-                                        dragX > 180f -> handleKeep(currentItem)
+                                        dragX.value < -180f -> commitSwipe(currentItem, true)
+                                        dragX.value > 180f -> commitSwipe(currentItem, false)
+                                        else -> scope.launch { dragX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f)) }
                                     }
-                                    dragX = 0f
                                 },
-                                onDragCancel = { dragX = 0f },
+                                onDragCancel = { scope.launch { dragX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f)) } },
                             )
                         },
                 ) {
-                    AsyncImage(model = currentItem.contentUri, contentDescription = currentItem.displayName, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxWidth())
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(currentItem.displayName, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${formatBytes(currentItem.sizeBytes)} · ${currentItem.monthYearKey}", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.textSecondary)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        AsyncImage(model = currentItem.contentUri, contentDescription = currentItem.displayName, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxWidth())
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(currentItem.displayName, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${formatBytes(currentItem.sizeBytes)} · ${currentItem.monthYearKey}", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.textSecondary)
+                        }
+                    }
+
+                    if (dragX.value > 40f) {
+                        SwipeStamp("KEEP", colors.success, (dragX.value / 180f).coerceIn(0f, 1f), Modifier.align(Alignment.TopStart).padding(20.dp))
+                    } else if (dragX.value < -40f) {
+                        SwipeStamp("TRASH", colors.danger, (-dragX.value / 180f).coerceIn(0f, 1f), Modifier.align(Alignment.TopEnd).padding(20.dp))
                     }
                 }
             }
         }
 
         if (currentItem != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { handleTrash(currentItem) }) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Trash", tint = colors.danger)
-                }
+            Row(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { commitSwipe(currentItem, true) }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Trash", tint = colors.danger) }
                 Text("${currentIndex + 1} / ${sessionDeck.size}", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.textSecondary)
-                IconButton(onClick = { handleKeep(currentItem) }) {
-                    Icon(Icons.Outlined.Check, contentDescription = "Keep", tint = colors.success)
-                }
+                IconButton(onClick = { commitSwipe(currentItem, false) }) { Icon(Icons.Outlined.Check, contentDescription = "Keep", tint = colors.success) }
             }
         }
+    }
+}
+
+@Composable
+private fun SwipeStamp(label: String, color: androidx.compose.ui.graphics.Color, alphaValue: Float, modifier: Modifier) {
+    Box(
+        modifier = modifier
+            .alpha(alphaValue)
+            .clip(RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = 0.16f))
+            .border(2.dp, color, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = color)
     }
 }

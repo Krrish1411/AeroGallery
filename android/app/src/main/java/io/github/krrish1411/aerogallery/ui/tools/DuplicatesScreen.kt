@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,45 +39,72 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge
 import io.github.krrish1411.aerogallery.bridge.VaultCryptoBridge
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.formatBytes
+import io.github.krrish1411.aerogallery.ui.components.AeroProgressBanner
 import io.github.krrish1411.aerogallery.ui.components.SlidingSegmentedPill
+import io.github.krrish1411.aerogallery.ui.components.rememberThumbRequest
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.coroutines.coroutineContext
 
 /**
- * Exact (SHA-256) & Similar (perceptual dHash, Hamming <= 5) Duplicate Finder.
- * Strictly skips Vault directory (`/.avlt/`).
+ * Fast non-blocking Duplicate Finder (SHA-256 Exact & bounds-sampled 64px perceptual dHash).
+ * Reports live `%` progress via `AeroProgressBanner` and skips Vault (`/.avlt/`).
  */
 @Composable
 fun DuplicatesScreen(
     media: List<MediaItem>,
     onBack: () -> Unit,
+    onPreviewItem: (MediaItem) -> Unit = {},
     onTrashExtras: (List<MediaItem>) -> Unit,
 ) {
     val colors = Aero.colors
-    var modeIndex by remember { mutableIntStateOf(0) } // 0 = Exact SHA-256, 1 = Similar dHash
+    var modeIndex by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf(true) }
+    var scannedCount by remember { mutableIntStateOf(0) }
+    var scanTotal by remember { mutableIntStateOf(0) }
+    var currentName by remember { mutableStateOf("") }
     var groups by remember { mutableStateOf<List<List<MediaItem>>>(emptyList()) }
 
     LaunchedEffect(media, modeIndex) {
         scanning = true
+        scannedCount = 0
+        groups = emptyList()
         groups = withContext(Dispatchers.IO) {
             val safe = media.filterNot { it.path.contains("/.avlt/") || it.sizeBytes <= 0L }
             if (modeIndex == 0) {
-                safe.groupBy { it.sizeBytes }.values.filter { it.size > 1 }.flatMap { bucket ->
-                    bucket.groupBy { item -> runCatching { AeroRustBridge.computeSha256(File(item.path)) }.getOrDefault("") }
-                        .filterKeys { it.isNotEmpty() }.values.filter { it.size > 1 }
+                val buckets = safe.groupBy { it.sizeBytes }.values.filter { it.size > 1 }
+                val candidates = buckets.flatten()
+                scanTotal = candidates.size
+                val hashed = mutableListOf<Pair<MediaItem, String>>()
+                candidates.forEachIndexed { idx, item ->
+                    coroutineContext.ensureActive()
+                    val hash = runCatching { AeroRustBridge.computeSha256(File(item.path)) }.getOrDefault("")
+                    if (hash.isNotEmpty()) hashed.add(item to hash)
+                    if (idx % 3 == 0 || idx == candidates.lastIndex) {
+                        withContext(Dispatchers.Main) { scannedCount = idx + 1; currentName = item.displayName }
+                    }
                 }
+                hashed.groupBy { it.second }.values.filter { it.size > 1 }.map { list -> list.map { it.first } }
             } else {
-                findDhashNearDuplicates(safe.filter { !it.isVideo })
+                val images = safe.filter { !it.isVideo }
+                scanTotal = images.size
+                findDhashNearDuplicates(images) { done, name ->
+                    scannedCount = done
+                    currentName = name
+                }
             }
         }
         scanning = false
@@ -82,13 +112,8 @@ fun DuplicatesScreen(
 
     val reclaimableBytes = remember(groups) { groups.sumOf { grp -> grp.drop(1).sumOf { it.sizeBytes } } }
 
-    Column(
-        modifier = Modifier.fillMaxSize().background(colors.bgCanvas).statusBarsPadding().navigationBarsPadding(),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    Column(modifier = Modifier.fillMaxSize().background(colors.bgCanvas).statusBarsPadding().navigationBarsPadding()) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.textPrimary) }
             Column {
                 Text("Duplicate Finder", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
@@ -107,32 +132,34 @@ fun DuplicatesScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
 
-        Spacer(Modifier.height(6.dp))
+        if (scanning && scanTotal > 0) {
+            AeroProgressBanner(
+                title = if (modeIndex == 0) "Hashing exact copies" else "Comparing visual similarity",
+                processed = scannedCount,
+                total = scanTotal,
+                subtitle = currentName,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+
+        Spacer(Modifier.height(4.dp))
 
         if (!scanning && groups.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (modeIndex == 0) "No exact duplicates found" else "No similar photos found",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.textSecondary,
-                )
+                Text(if (modeIndex == 0) "No exact duplicates found" else "No similar photos found", style = MaterialTheme.typography.bodyLarge, color = colors.textSecondary)
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(groups) { group ->
                     val extras = group.drop(1)
                     Column(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AeroTokens.RadiusCard))
                             .background(colors.bgSurface).border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard)).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text("${group.size} matching items · ${formatBytes(group.first().sizeBytes)} ref", style = MaterialTheme.typography.titleMedium.tnum(), color = colors.textPrimary)
-                        Text("Keep: ${group.first().displayName}", style = MaterialTheme.typography.bodyMedium, color = colors.success)
-                        extras.forEach { dup -> Text("Extra: ${dup.displayName}", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary) }
-                        Spacer(Modifier.height(4.dp))
+                        DupItemRow(group.first(), "Keep", colors.success, onPreviewItem)
+                        extras.forEach { dup -> DupItemRow(dup, "Extra", colors.textSecondary, onPreviewItem) }
                         Button(
                             onClick = { onTrashExtras(extras) },
                             shape = RoundedCornerShape(AeroTokens.RadiusPill),
@@ -145,10 +172,34 @@ fun DuplicatesScreen(
     }
 }
 
-private fun findDhashNearDuplicates(images: List<MediaItem>): List<List<MediaItem>> {
-    val hashed = images.mapNotNull { item ->
-        val hash = computeItemDhash(item.path) ?: return@mapNotNull null
-        item to hash
+@Composable
+private fun DupItemRow(item: MediaItem, tag: String, tagColor: androidx.compose.ui.graphics.Color, onPreview: (MediaItem) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onPreview(item) }.padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val req = rememberThumbRequest(item.contentUri, item.id.toString(), 180)
+        AsyncImage(model = req, contentDescription = item.displayName, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(item.displayName, style = MaterialTheme.typography.bodyMedium, color = Aero.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tag, style = MaterialTheme.typography.labelSmall, color = tagColor)
+        }
+    }
+}
+
+private suspend fun findDhashNearDuplicates(
+    images: List<MediaItem>,
+    onProgress: suspend (Int, String) -> Unit,
+): List<List<MediaItem>> {
+    val hashed = mutableListOf<Pair<MediaItem, Long>>()
+    images.forEachIndexed { idx, item ->
+        coroutineContext.ensureActive()
+        val hash = computeFastDhash(item.path)
+        if (hash != null) hashed.add(item to hash)
+        if (idx % 5 == 0 || idx == images.lastIndex) {
+            withContext(Dispatchers.Main) { onProgress(idx + 1, item.displayName) }
+        }
     }
     val visited = BooleanArray(hashed.size)
     val result = mutableListOf<List<MediaItem>>()
@@ -168,8 +219,13 @@ private fun findDhashNearDuplicates(images: List<MediaItem>): List<List<MediaIte
     return result
 }
 
-private fun computeItemDhash(path: String): Long? = runCatching {
-    val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+private fun computeFastDhash(path: String): Long? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 128) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
     val raw = BitmapFactory.decodeFile(path, opts) ?: return@runCatching null
     val tiny = Bitmap.createScaledBitmap(raw, 9, 8, true)
     if (tiny !== raw) raw.recycle()

@@ -221,12 +221,18 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
                     onPickAnotherPhoto = { showEditorPicker = true },
                 )
                 activeToolRoute == "link" -> LinkViewerScreen({ activeToolRoute = null }, notify)
-                activeToolRoute == "heavy" -> HeavyMediaScreen(mediaItems, { activeToolRoute = null }) { item ->
-                    scope.launch { app.mediaRepository.moveToRecycleBin(item); refreshMedia(); notify("Moved to Recycle Bin") }
-                }
-                activeToolRoute == "duplicates" -> DuplicatesScreen(mediaItems, { activeToolRoute = null }) { extras ->
-                    scope.launch { extras.forEach { app.mediaRepository.moveToRecycleBin(it) }; refreshMedia(); notify("Trashed ${extras.size} duplicate(s)") }
-                }
+                activeToolRoute == "heavy" -> HeavyMediaScreen(
+                    media = mediaItems,
+                    onBack = { activeToolRoute = null },
+                    onPreviewItem = { item -> if (item.isVideo) playerTarget = item else viewerStartItem = item },
+                    onTrashItem = { item -> scope.launch { app.mediaRepository.moveToRecycleBin(item); refreshMedia(); notify("Moved to Recycle Bin") } },
+                )
+                activeToolRoute == "duplicates" -> DuplicatesScreen(
+                    media = mediaItems,
+                    onBack = { activeToolRoute = null },
+                    onPreviewItem = { item -> if (item.isVideo) playerTarget = item else viewerStartItem = item },
+                    onTrashExtras = { extras -> scope.launch { extras.forEach { app.mediaRepository.moveToRecycleBin(it) }; refreshMedia(); notify("Trashed ${extras.size} duplicate(s)") } },
+                )
                 activeToolRoute == "swipe" -> SmartSwipeCleanupScreen(
                     media = mediaItems,
                     onBack = { activeToolRoute = null },
