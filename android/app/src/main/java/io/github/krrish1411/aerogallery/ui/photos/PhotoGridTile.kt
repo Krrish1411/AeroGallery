@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.formatDuration
+import io.github.krrish1411.aerogallery.ui.components.rememberThumbRequest
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
@@ -63,13 +65,30 @@ fun PhotoGridTile(
                 onLongClick = onLongClick,
             ),
     ) {
+        val thumbRequest = rememberThumbRequest(item.contentUri, item.id.toString(), 360)
         AsyncImage(
-            model = item.contentUri,
+            model = thumbRequest,
             contentDescription = item.displayName,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
         if (item.isVideo) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Video",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             CornerPill(
                 text = formatDuration(item.durationMs),
                 modifier = Modifier.align(Alignment.BottomEnd),

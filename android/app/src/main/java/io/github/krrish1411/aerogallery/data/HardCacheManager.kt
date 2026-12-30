@@ -27,7 +27,18 @@ class HardCacheManager(
     fun getThumbCacheDir(): File = thumbCacheDir.apply { mkdirs() }
 
     suspend fun refreshUsage() = withContext(Dispatchers.IO) {
-        _usageBytes.value = computeDirectorySize(thumbCacheDir) + computeDirectorySize(shareTmpDir)
+        val seen = HashSet<String>()
+        var total = 0L
+        listOf(thumbCacheDir, shareTmpDir, appContext.cacheDir).forEach { root ->
+            if (!root.exists()) return@forEach
+            root.walkTopDown().forEach { file ->
+                if (file.isFile) {
+                    val key = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+                    if (seen.add(key)) total += file.length()
+                }
+            }
+        }
+        _usageBytes.value = total
     }
 
     suspend fun enforceCap() = withContext(Dispatchers.IO) {

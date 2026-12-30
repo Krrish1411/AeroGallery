@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,12 @@ fun AeroGalleryTabsScaffold(
     var peopleClusters by remember { mutableStateOf<List<PersonCluster>>(emptyList()) }
     var selectedPerson by remember { mutableStateOf<PersonCluster?>(null) }
     var updateModalPayload by remember { mutableStateOf<AppStatusPayload?>(null) }
+
+    LaunchedEffect(activeTab) {
+        if (activeTab == AeroTab.SETTINGS || activeTab == AeroTab.TOOLS) {
+            app.cacheManager.refreshUsage()
+        }
+    }
 
     val activePerson = selectedPerson
     if (activePerson != null) {
@@ -194,6 +201,20 @@ fun AeroGalleryTabsScaffold(
                                     }
                                 }
                                 .onFailure { snackbarHostState.showSnackbar("Offline — unable to check updates right now") }
+                        }
+                    },
+                    onOpenDevNotice = {
+                        scope.launch {
+                            AppStatusClient.fetchStatus()
+                                .onSuccess { payload ->
+                                    val notice = payload.notice
+                                    if (notice != null && notice.message.isNotBlank()) {
+                                        updateModalPayload = payload
+                                    } else {
+                                        snackbarHostState.showSnackbar("No active developer notices right now")
+                                    }
+                                }
+                                .onFailure { snackbarHostState.showSnackbar("Offline — unable to load developer notices") }
                         }
                     },
                 )

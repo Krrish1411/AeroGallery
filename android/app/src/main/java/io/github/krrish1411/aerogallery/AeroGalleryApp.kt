@@ -6,7 +6,6 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
-import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
 import io.github.krrish1411.aerogallery.bridge.JxlCoilDecoder
 import io.github.krrish1411.aerogallery.data.AeroDatabase
@@ -46,16 +45,15 @@ class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
             }
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.08)
+                    .maxSizePercent(context, 0.22)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheManager.getThumbCacheDir().toOkioPath())
-                    .maxSizeBytes(100L * 1024L * 1024L)
+                    .maxSizeBytes(250L * 1024L * 1024L)
                     .build()
             }
-            .crossfade(120)
             .build()
     }
 }

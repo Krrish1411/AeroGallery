@@ -36,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -270,8 +271,16 @@ fun PhotosScreen(
 
         if (filtered.isNotEmpty()) {
             val totalGridItems = (filtered.size + grouped.size).coerceAtLeast(1)
+            val currentFraction by remember(totalGridItems) {
+                derivedStateOf {
+                    (gridState.firstVisibleItemIndex.toFloat() / (totalGridItems - 1).coerceAtLeast(1))
+                        .coerceIn(0f, 1f)
+                }
+            }
             TimelineScrubber(
                 monthLabels = monthLabels,
+                totalItemCount = totalGridItems,
+                currentFraction = currentFraction,
                 onScrollToFraction = { fraction ->
                     val target = (fraction * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
                     scope.launch { gridState.scrollToItem(target) }

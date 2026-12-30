@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,11 +38,14 @@ import kotlin.math.roundToInt
 
 /**
  * Right-edge Ultra-Fast Timeline Scrubber (DESIGN.md Section 5 & 6).
- * Shows floating Month/Year pill (tnum) and triggers subtle haptic tick on month changes.
+ * Tracks scroll position smoothly and deduplicates target index dispatches
+ * so fast drags never choke the main thread.
  */
 @Composable
 fun TimelineScrubber(
     monthLabels: List<String>,
+    totalItemCount: Int,
+    currentFraction: Float = 0f,
     onScrollToFraction: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -54,24 +58,35 @@ fun TimelineScrubber(
     var dragFraction by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
     var lastMonth by remember { mutableStateOf("") }
+    var lastDispatchedIdx by remember { mutableIntStateOf(-1) }
 
+    val displayFraction = if (isDragging) dragFraction else currentFraction.coerceIn(0f, 1f)
     val thumbHeightPx = with(density) { 48.dp.toPx() }
     val usableHeight = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
-    val activeIdx = ((dragFraction * (monthLabels.size - 1)).roundToInt())
+    val activeIdx = ((displayFraction * (monthLabels.size - 1)).roundToInt())
         .coerceIn(0, monthLabels.lastIndex)
     val activeLabel = monthLabels[activeIdx]
+
+    fun dispatchIfChanged(f: Float) {
+        val targetIdx = (f * (totalItemCount - 1).coerceAtLeast(1)).roundToInt()
+        if (targetIdx != lastDispatchedIdx) {
+            lastDispatchedIdx = targetIdx
+            onScrollToFraction(f)
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxHeight()
             .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
-            .pointerInput(monthLabels.size) {
+            .pointerInput(monthLabels.size, totalItemCount) {
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
+                        lastDispatchedIdx = -1
                         val f = (offset.y / usableHeight).coerceIn(0f, 1f)
                         dragFraction = f
-                        onScrollToFraction(f)
+                        dispatchIfChanged(f)
                     },
                     onVerticalDrag = { _, dragAmount ->
                         val next = (dragFraction + dragAmount / usableHeight).coerceIn(0f, 1f)
@@ -83,7 +98,7 @@ fun TimelineScrubber(
                             lastMonth = month
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                        onScrollToFraction(next)
+                        dispatchIfChanged(next)
                     },
                     onDragEnd = { isDragging = false },
                     onDragCancel = { isDragging = false },
@@ -93,7 +108,7 @@ fun TimelineScrubber(
     ) {
         Row(
             modifier = Modifier
-                .offset { IntOffset(0, (dragFraction * usableHeight).roundToInt()) }
+                .offset { IntOffset(0, (displayFraction * usableHeight).roundToInt()) }
                 .padding(end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

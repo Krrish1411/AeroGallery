@@ -50,6 +50,7 @@ import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
 import io.github.krrish1411.aerogallery.data.people.PersonCluster
 import io.github.krrish1411.aerogallery.ui.components.SlidingSegmentedPill
+import io.github.krrish1411.aerogallery.ui.components.rememberThumbRequest
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
@@ -126,14 +127,15 @@ fun AlbumsScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(folders, key = { it.bucketId }) { folder ->
+                    items(folders, key = { it.bucketId }, contentType = { "folder_tile" }) { folder ->
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onFolderClick(folder) },
                         ) {
+                            val coverReq = rememberThumbRequest(folder.coverUri, "folder_${folder.bucketId}", 420)
                             AsyncImage(
-                                model = folder.coverUri,
+                                model = coverReq,
                                 contentDescription = folder.name,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
