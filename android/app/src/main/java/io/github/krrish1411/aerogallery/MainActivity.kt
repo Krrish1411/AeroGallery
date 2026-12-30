@@ -249,8 +249,20 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
                         }
                     },
                 )
-                activeToolRoute == "jxl" -> BatchJxlConverterScreen(mediaItems, { activeToolRoute = null }, notify, refreshMedia)
-                activeToolRoute == "date" -> ExifDateFixerScreen(mediaItems, { activeToolRoute = null }, notify)
+                activeToolRoute == "jxl" -> BatchJxlConverterScreen(
+                    media = mediaItems,
+                    folders = folders,
+                    onBack = { activeToolRoute = null },
+                    onNotify = notify,
+                    onTrashOriginal = { item -> app.mediaRepository.moveToRecycleBin(item) },
+                    onComplete = refreshMedia,
+                )
+                activeToolRoute == "date" -> ExifDateFixerScreen(
+                    media = mediaItems,
+                    onBack = { activeToolRoute = null },
+                    onNotify = notify,
+                    onComplete = refreshMedia,
+                )
                 activeToolRoute == "bin" -> RecycleBinScreen(
                     items = recycleBinItems,
                     autoPurgeDays = settings.recycleBinDays,

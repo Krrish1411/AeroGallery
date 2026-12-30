@@ -15,15 +15,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,12 +40,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.formatBytes
+import io.github.krrish1411.aerogallery.ui.components.AeroProgressBanner
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -51,108 +57,190 @@ import java.io.File
 @Composable
 fun BatchJxlConverterScreen(
     media: List<MediaItem>,
+    folders: List<FolderSummary> = emptyList(),
     onBack: () -> Unit,
     onNotify: (String) -> Unit,
+    onTrashOriginal: suspend (MediaItem) -> Boolean = { false },
     onComplete: () -> Unit = {},
 ) {
     val colors = Aero.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val jpegCandidates = remember(media) {
-        media.filterNot { it.isVideo || it.isJxl || it.path.contains("/.avlt/") }
-            .filter { it.mimeType.equals("image/jpeg", ignoreCase = true) || it.displayName.endsWith(".jpg", true) || it.displayName.endsWith(".jpeg", true) }
+    val eligibleAll = remember(media) {
+        media.filterNot { it.isVideo || it.isJxl || it.path.contains("/.avlt/") }.filter {
+            val name = it.displayName.lowercase()
+            it.mimeType.equals("image/jpeg", true) || it.mimeType.equals("image/png", true) ||
+                name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png")
+        }
     }
-    val totalBytes = remember(jpegCandidates) { jpegCandidates.sumOf { it.sizeBytes } }
-    val estimatedSaveBytes = (totalBytes * 0.22).toLong()
 
+    var targetScope by remember { mutableStateOf(OptimizeScope.ALL) }
+    var selectedBucketIds by remember { mutableStateOf(setOf<String>()) }
+    var dateFilter by remember { mutableStateOf(DateAgeFilter.ALL) }
+    var manualSelectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var qualityPreset by remember { mutableStateOf(OptimizeQuality.BALANCED) }
+    var moveOriginalsToBin by remember { mutableStateOf(false) }
+
+    val targets = remember(eligibleAll, targetScope, selectedBucketIds, dateFilter, manualSelectedIds) {
+        val nowSec = System.currentTimeMillis() / 1000L
+        when (targetScope) {
+            OptimizeScope.ALL -> eligibleAll
+            OptimizeScope.FOLDERS -> eligibleAll.filter { selectedBucketIds.contains(it.bucketId) }
+            OptimizeScope.DATE -> if (dateFilter == DateAgeFilter.ALL) {
+                eligibleAll
+            } else {
+                val cutoff = nowSec - dateFilter.olderThanDays * 86_400L
+                eligibleAll.filter { it.dateAddedSec < cutoff }
+            }
+            OptimizeScope.MANUAL -> eligibleAll.filter { manualSelectedIds.contains(it.id) }
+        }
+    }
+
+    val totalBytes = remember(targets) { targets.sumOf { it.sizeBytes } }
+    val estimatedSaveBytes = (totalBytes * (1f - qualityPreset.quality / 115f)).toLong().coerceAtLeast(0L)
+
+    var job by remember { mutableStateOf<Job?>(null) }
     var processing by remember { mutableStateOf(false) }
     var processedCount by remember { mutableIntStateOf(0) }
     var convertedCount by remember { mutableIntStateOf(0) }
     var savedBytesActual by remember { mutableLongStateOf(0L) }
+    var currentFileName by remember { mutableStateOf("") }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(colors.bgCanvas).statusBarsPadding().navigationBarsPadding(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.bgCanvas)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.textPrimary) }
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
+            }
             Text("Batch Optimizer", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
         }
 
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            BatchJxlScopeControls(
+                scope = targetScope,
+                onScopeChange = { targetScope = it },
+                folders = folders,
+                selectedBucketIds = selectedBucketIds,
+                onToggleBucket = { id -> selectedBucketIds = if (selectedBucketIds.contains(id)) selectedBucketIds - id else selectedBucketIds + id },
+                dateFilter = dateFilter,
+                onDateFilterChange = { dateFilter = it },
+                eligibleImages = eligibleAll,
+                manualSelectedIds = manualSelectedIds,
+                onToggleManual = { id -> manualSelectedIds = if (manualSelectedIds.contains(id)) manualSelectedIds - id else manualSelectedIds + id },
+                onSelectAllManual = { manualSelectedIds = eligibleAll.map { it.id }.toSet() },
+                onClearManual = { manualSelectedIds = emptySet() },
+                quality = qualityPreset,
+                onQualityChange = { qualityPreset = it },
+                moveOriginalsToBin = moveOriginalsToBin,
+                onMoveOriginalsChange = { moveOriginalsToBin = it },
+                enabled = !processing,
+            )
+
             Column(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AeroTokens.RadiusCard))
-                    .background(colors.bgSurface).border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard)).padding(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(AeroTokens.RadiusCard))
+                    .background(colors.bgSurface)
+                    .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
+                    .padding(14.dp),
             ) {
-                Text("${jpegCandidates.size} JPEG files eligible", style = MaterialTheme.typography.titleMedium.tnum(), color = colors.textPrimary)
+                Text("${targets.size} file(s) targeted · ${formatBytes(totalBytes)}", style = MaterialTheme.typography.titleMedium.tnum(), color = colors.textPrimary)
                 Spacer(Modifier.height(4.dp))
-                Text("Current size: ${formatBytes(totalBytes)}", style = MaterialTheme.typography.bodyMedium.tnum(), color = colors.textSecondary)
-                Text("Estimated saving (~22%): ${formatBytes(estimatedSaveBytes)}", style = MaterialTheme.typography.bodyMedium.tnum(), color = colors.success)
-                if (processing || processedCount > 0) {
-                    Spacer(Modifier.height(10.dp))
-                    val ratio = if (jpegCandidates.isNotEmpty()) processedCount.toFloat() / jpegCandidates.size else 0f
-                    LinearProgressIndicator(progress = { ratio }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(AeroTokens.RadiusPill)))
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "$processedCount / ${jpegCandidates.size} scanned · $convertedCount saved (${formatBytes(savedBytesActual)})",
-                        style = MaterialTheme.typography.labelMedium.tnum(),
-                        color = colors.textPrimary,
-                    )
-                }
+                Text("Estimated saving: ~${formatBytes(estimatedSaveBytes)}", style = MaterialTheme.typography.bodyMedium.tnum(), color = colors.success)
             }
 
-            Button(
-                enabled = jpegCandidates.isNotEmpty() && !processing,
-                onClick = {
-                    processing = true
-                    processedCount = 0
-                    convertedCount = 0
-                    savedBytesActual = 0L
-                    scope.launch(Dispatchers.IO) {
-                        var saved = 0L
-                        var converted = 0
-                        jpegCandidates.forEachIndexed { idx, item ->
-                            runCatching {
+            if (processing || processedCount > 0) {
+                AeroProgressBanner(
+                    title = if (processing) "Optimizing images" else "Optimization complete",
+                    processed = processedCount,
+                    total = targets.size.coerceAtLeast(1),
+                    subtitle = "$convertedCount saved · ${formatBytes(savedBytesActual)} freed · $currentFileName",
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    enabled = targets.isNotEmpty() && !processing,
+                    onClick = {
+                        processing = true
+                        processedCount = 0
+                        convertedCount = 0
+                        savedBytesActual = 0L
+                        val batch = targets.toList()
+                        val quality = qualityPreset.quality
+                        val trashOrig = moveOriginalsToBin
+                        job = scope.launch(Dispatchers.IO) {
+                            var saved = 0L
+                            var converted = 0
+                            batch.forEachIndexed { idx, item ->
+                                coroutineContext.ensureActive()
                                 val src = File(item.path)
-                                if (!src.exists()) return@runCatching
-                                val bmp = BitmapFactory.decodeFile(src.absolutePath) ?: return@runCatching
-                                val out = File(src.parentFile, "${src.nameWithoutExtension}_aero_opt.webp")
-                                out.outputStream().use { stream ->
-                                    bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 88, stream)
+                                if (src.exists()) {
+                                    runCatching {
+                                        val bmp = BitmapFactory.decodeFile(src.absolutePath) ?: return@runCatching
+                                        val out = File(src.parentFile, "${src.nameWithoutExtension}_aero_opt.webp")
+                                        out.outputStream().use { stream ->
+                                            bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, stream)
+                                        }
+                                        bmp.recycle()
+                                        if (out.exists() && out.length() in 1 until src.length()) {
+                                            saved += src.length() - out.length()
+                                            converted++
+                                            MediaScannerConnection.scanFile(context, arrayOf(out.absolutePath), arrayOf("image/webp"), null)
+                                            if (trashOrig) onTrashOriginal(item)
+                                        } else {
+                                            out.delete()
+                                        }
+                                    }
                                 }
-                                bmp.recycle()
-                                if (out.exists() && out.length() < src.length()) {
-                                    saved += src.length() - out.length()
-                                    converted++
-                                    MediaScannerConnection.scanFile(context, arrayOf(out.absolutePath), arrayOf("image/webp"), null)
-                                } else {
-                                    out.delete()
+                                withContext(Dispatchers.Main) {
+                                    processedCount = idx + 1
+                                    convertedCount = converted
+                                    savedBytesActual = saved
+                                    currentFileName = item.displayName
                                 }
                             }
                             withContext(Dispatchers.Main) {
-                                processedCount = idx + 1
-                                convertedCount = converted
-                                savedBytesActual = saved
+                                processing = false
+                                onComplete()
+                                onNotify("Saved ${formatBytes(saved)} across $converted file(s)")
                             }
                         }
-                        withContext(Dispatchers.Main) {
+                    },
+                    modifier = Modifier.weight(1f).height(50.dp),
+                    shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                ) {
+                    Text(if (processing) "Optimizing..." else "Start (${targets.size})")
+                }
+
+                if (processing) {
+                    OutlinedButton(
+                        onClick = {
+                            job?.cancel()
                             processing = false
-                            onComplete()
-                            onNotify("Saved ${formatBytes(saved)} across $converted file(s)")
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = RoundedCornerShape(AeroTokens.RadiusPill),
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
-            ) {
-                Text(if (processing) "Optimizing..." else "Start Batch Optimization")
+                            onNotify("Optimization cancelled")
+                        },
+                        modifier = Modifier.height(50.dp),
+                        shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                    ) { Text("Cancel") }
+                }
             }
         }
     }
