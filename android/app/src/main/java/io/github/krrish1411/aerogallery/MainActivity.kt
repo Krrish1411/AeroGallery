@@ -51,6 +51,7 @@ import io.github.krrish1411.aerogallery.ui.welcome.WelcomeScreen
 import io.github.krrish1411.aerogallery.ui.welcome.WelcomeViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -162,13 +163,13 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
                 showEditorPicker -> showEditorPicker = false
                 playerTarget != null -> playerTarget = null
                 editorTarget != null -> editorTarget = null
+                viewerStartItem != null -> viewerStartItem = null
                 activeToolRoute != null -> activeToolRoute = null
                 vaultRoute != null -> {
                     activeVaultKey?.fill(0)
                     activeVaultKey = null
                     vaultRoute = null
                 }
-                viewerStartItem != null -> viewerStartItem = null
                 activeFolder != null -> activeFolder = null
                 activeTab != AeroTab.PHOTOS -> activeTab = AeroTab.PHOTOS
             }
@@ -220,6 +221,28 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
                     onNotify = notify,
                     onPickAnotherPhoto = { showEditorPicker = true },
                 )
+                viewerStartItem != null -> {
+                    val viewerItems = if (activeToolRoute != null) listOf(viewerStartItem!!) else visiblePhotos
+                    val startIdx = viewerItems.indexOfFirst { it.id == viewerStartItem?.id }.coerceAtLeast(0)
+                    MediaViewerScreen(
+                        items = viewerItems,
+                        initialIndex = startIdx,
+                        onBack = { viewerStartItem = null },
+                        onShare = { shareTargets = listOf(it) },
+                        onEditPlaceholder = { item -> if (item.isVideo) playerTarget = item else editorTarget = item },
+                        onOpenInfo = { infoTarget = it },
+                        onToggleFavorite = { item -> scope.launch { app.mediaRepository.toggleFavorite(item.id, item.isFavorite); refreshMedia() } },
+                        onNotify = notify,
+                        onDelete = { item ->
+                            scope.launch {
+                                val moved = app.mediaRepository.moveToRecycleBin(item)
+                                viewerStartItem = null
+                                refreshMedia()
+                                notify(if (moved) "Moved to Recycle Bin" else "Could not move item to Recycle Bin")
+                            }
+                        },
+                    )
+                }
                 activeToolRoute == "link" -> LinkViewerScreen({ activeToolRoute = null }, notify)
                 activeToolRoute == "heavy" -> HeavyMediaScreen(
                     media = mediaItems,
@@ -252,6 +275,8 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
                 activeToolRoute == "jxl" -> BatchJxlConverterScreen(
                     media = mediaItems,
                     folders = folders,
+                    virtualAlbums = virtualAlbums,
+                    loadAlbumMediaIds = { id -> app.database.dao().observeAlbumMediaIds(id).first().toSet() },
                     onBack = { activeToolRoute = null },
                     onNotify = notify,
                     onTrashOriginal = { item -> app.mediaRepository.moveToRecycleBin(item) },
@@ -270,27 +295,6 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
                     onRestore = { entry -> scope.launch { app.mediaRepository.restoreFromBin(entry); refreshMedia(); notify("Restored ${entry.displayName}") } },
                     onEmptyAll = { scope.launch { app.mediaRepository.emptyRecycleBin(); notify("Recycle Bin emptied") } },
                 )
-                viewerStartItem != null -> {
-                    val startIdx = visiblePhotos.indexOfFirst { it.id == viewerStartItem?.id }.coerceAtLeast(0)
-                    MediaViewerScreen(
-                        items = visiblePhotos,
-                        initialIndex = startIdx,
-                        onBack = { viewerStartItem = null },
-                        onShare = { shareTargets = listOf(it) },
-                        onEditPlaceholder = { item -> if (item.isVideo) playerTarget = item else editorTarget = item },
-                        onOpenInfo = { infoTarget = it },
-                        onToggleFavorite = { item -> scope.launch { app.mediaRepository.toggleFavorite(item.id, item.isFavorite); refreshMedia() } },
-                        onNotify = notify,
-                        onDelete = { item ->
-                            scope.launch {
-                                val moved = app.mediaRepository.moveToRecycleBin(item)
-                                viewerStartItem = null
-                                refreshMedia()
-                                notify(if (moved) "Moved to Recycle Bin" else "Could not move item to Recycle Bin")
-                            }
-                        },
-                    )
-                }
                 else -> AeroGalleryTabsScaffold(
                     app = app,
                     settings = settings,

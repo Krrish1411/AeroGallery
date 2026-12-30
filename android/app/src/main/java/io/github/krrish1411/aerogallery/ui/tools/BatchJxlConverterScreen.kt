@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -42,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
 import io.github.krrish1411.aerogallery.data.formatBytes
 import io.github.krrish1411.aerogallery.ui.components.AeroProgressBanner
 import io.github.krrish1411.aerogallery.ui.theme.Aero
@@ -58,6 +60,8 @@ import java.io.File
 fun BatchJxlConverterScreen(
     media: List<MediaItem>,
     folders: List<FolderSummary> = emptyList(),
+    virtualAlbums: List<VirtualAlbumEntity> = emptyList(),
+    loadAlbumMediaIds: suspend (Long) -> Set<Long> = { emptySet() },
     onBack: () -> Unit,
     onNotify: (String) -> Unit,
     onTrashOriginal: suspend (MediaItem) -> Boolean = { false },
@@ -77,16 +81,29 @@ fun BatchJxlConverterScreen(
 
     var targetScope by remember { mutableStateOf(OptimizeScope.ALL) }
     var selectedBucketIds by remember { mutableStateOf(setOf<String>()) }
+    var selectedAlbumIds by remember { mutableStateOf(setOf<Long>()) }
+    var selectedAlbumMediaIds by remember { mutableStateOf(setOf<Long>()) }
     var dateFilter by remember { mutableStateOf(DateAgeFilter.ALL) }
     var manualSelectedIds by remember { mutableStateOf(setOf<Long>()) }
     var qualityPreset by remember { mutableStateOf(OptimizeQuality.BALANCED) }
     var moveOriginalsToBin by remember { mutableStateOf(false) }
 
-    val targets = remember(eligibleAll, targetScope, selectedBucketIds, dateFilter, manualSelectedIds) {
+    LaunchedEffect(selectedAlbumIds) {
+        selectedAlbumMediaIds = if (selectedAlbumIds.isEmpty()) {
+            emptySet()
+        } else {
+            withContext(Dispatchers.IO) {
+                selectedAlbumIds.flatMapTo(mutableSetOf()) { loadAlbumMediaIds(it) }
+            }
+        }
+    }
+
+    val targets = remember(eligibleAll, targetScope, selectedBucketIds, selectedAlbumMediaIds, dateFilter, manualSelectedIds) {
         val nowSec = System.currentTimeMillis() / 1000L
         when (targetScope) {
             OptimizeScope.ALL -> eligibleAll
             OptimizeScope.FOLDERS -> eligibleAll.filter { selectedBucketIds.contains(it.bucketId) }
+            OptimizeScope.ALBUMS -> eligibleAll.filter { selectedAlbumMediaIds.contains(it.id) }
             OptimizeScope.DATE -> if (dateFilter == DateAgeFilter.ALL) {
                 eligibleAll
             } else {
@@ -138,6 +155,9 @@ fun BatchJxlConverterScreen(
                 folders = folders,
                 selectedBucketIds = selectedBucketIds,
                 onToggleBucket = { id -> selectedBucketIds = if (selectedBucketIds.contains(id)) selectedBucketIds - id else selectedBucketIds + id },
+                virtualAlbums = virtualAlbums,
+                selectedAlbumIds = selectedAlbumIds,
+                onToggleAlbum = { id -> selectedAlbumIds = if (selectedAlbumIds.contains(id)) selectedAlbumIds - id else selectedAlbumIds + id },
                 dateFilter = dateFilter,
                 onDateFilterChange = { dateFilter = it },
                 eligibleImages = eligibleAll,

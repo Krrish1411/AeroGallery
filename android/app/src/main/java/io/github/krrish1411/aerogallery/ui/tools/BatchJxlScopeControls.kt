@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
 import io.github.krrish1411.aerogallery.ui.components.rememberThumbRequest
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
@@ -47,6 +48,7 @@ import io.github.krrish1411.aerogallery.ui.theme.tnum
 enum class OptimizeScope(val label: String) {
     ALL("All"),
     FOLDERS("Folders"),
+    ALBUMS("Albums"),
     DATE("Date"),
     MANUAL("Manual"),
 }
@@ -72,6 +74,9 @@ fun BatchJxlScopeControls(
     folders: List<FolderSummary>,
     selectedBucketIds: Set<String>,
     onToggleBucket: (String) -> Unit,
+    virtualAlbums: List<VirtualAlbumEntity>,
+    selectedAlbumIds: Set<Long>,
+    onToggleAlbum: (Long) -> Unit,
     dateFilter: DateAgeFilter,
     onDateFilterChange: (DateAgeFilter) -> Unit,
     eligibleImages: List<MediaItem>,
@@ -108,6 +113,27 @@ fun BatchJxlScopeControls(
                         selected = selectedBucketIds.contains(folder.bucketId),
                         enabled = enabled,
                     ) { onToggleBucket(folder.bucketId) }
+                }
+            }
+
+            OptimizeScope.ALBUMS -> if (virtualAlbums.isEmpty()) {
+                Text(
+                    text = "No virtual albums yet — create one in Albums tab",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    virtualAlbums.forEach { album ->
+                        ScopeChip(
+                            label = album.name,
+                            selected = selectedAlbumIds.contains(album.id),
+                            enabled = enabled,
+                        ) { onToggleAlbum(album.id) }
+                    }
                 }
             }
 
