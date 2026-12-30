@@ -14,6 +14,8 @@ import io.github.krrish1411.aerogallery.data.HardCacheManager
 import io.github.krrish1411.aerogallery.data.MediaRepository
 import io.github.krrish1411.aerogallery.data.VaultRepository
 import io.github.krrish1411.aerogallery.data.people.PeopleAddonManager
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import okio.Path.Companion.toOkioPath
 
 class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
@@ -49,9 +51,12 @@ class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
                     .build()
             }
             .diskCache {
+                val capMb = runCatching {
+                    runBlocking { preferences.settings.first().cacheCapMb }
+                }.getOrDefault(100).coerceIn(50, 1024)
                 DiskCache.Builder()
                     .directory(cacheManager.getThumbCacheDir().toOkioPath())
-                    .maxSizeBytes(250L * 1024L * 1024L)
+                    .maxSizeBytes(capMb * 1024L * 1024L)
                     .build()
             }
             .build()

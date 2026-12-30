@@ -42,26 +42,17 @@ class HardCacheManager(
     }
 
     suspend fun enforceCap() = withContext(Dispatchers.IO) {
-        val capMb = preferences.settings.first().cacheCapMb
+        val capMb = preferences.settings.first().cacheCapMb.coerceIn(25, 1024)
         val capBytes = capMb.toLong() * 1024L * 1024L
         val highWaterMark = (capBytes * 95L) / 100L
-
-        val files = thumbCacheDir.walkTopDown()
-            .filter { it.isFile }
-            .sortedBy { it.lastModified() }
-            .toMutableList()
-
-        var total = files.sumOf { it.length() }
-        var idx = 0
-        while (total > highWaterMark && idx < files.size) {
-            val oldest = files[idx]
-            val len = oldest.length()
-            if (oldest.delete()) {
-                total -= len
+        val thumbSize = computeDirectorySize(thumbCacheDir)
+        if (thumbSize > highWaterMark) {
+            // Use Coil's own diskCache API instead of raw File.delete() to preserve LRU journal integrity.
+            runCatching {
+                coil3.SingletonImageLoader.get(appContext).diskCache?.clear()
             }
-            idx++
         }
-        _usageBytes.value = total + computeDirectorySize(shareTmpDir)
+        _usageBytes.value = computeDirectorySize(thumbCacheDir) + computeDirectorySize(shareTmpDir)
     }
 
     suspend fun purgeAllCache(): Long = withContext(Dispatchers.IO) {

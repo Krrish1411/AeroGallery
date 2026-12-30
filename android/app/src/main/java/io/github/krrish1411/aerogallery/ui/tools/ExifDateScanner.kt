@@ -70,23 +70,27 @@ object ExifDateScanner {
     }
 
     suspend fun applyFix(context: Context, candidate: DateFixCandidate): Boolean = withContext(Dispatchers.IO) {
+        val item = candidate.item
         runCatching {
-            val item = candidate.item
-            if (!item.isVideo) {
-                runCatching {
-                    val exif = ExifInterface(item.path)
+            val wroteMetadata = if (!item.isVideo) {
+                val pfd = context.contentResolver.openFileDescriptor(item.contentUri, "rw")
+                    ?: return@withContext false
+                pfd.use { descriptor ->
+                    val exif = ExifInterface(descriptor.fileDescriptor)
                     exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, candidate.exifDateString)
                     exif.setAttribute(ExifInterface.TAG_DATETIME_DIGITIZED, candidate.exifDateString)
                     exif.setAttribute(ExifInterface.TAG_DATETIME, candidate.exifDateString)
                     exif.saveAttributes()
                 }
+                true
             } else {
                 val values = ContentValues().apply {
                     put(MediaStore.Video.Media.DATE_TAKEN, candidate.epochMs)
                 }
-                runCatching { context.contentResolver.update(item.contentUri, values, null, null) }
+                context.contentResolver.update(item.contentUri, values, null, null) > 0
             }
-            File(item.path).setLastModified(candidate.epochMs)
+            if (!wroteMetadata) return@withContext false
+            runCatching { File(item.path).setLastModified(candidate.epochMs) }
             MediaScannerConnection.scanFile(context, arrayOf(item.path), null, null)
             true
         }.getOrDefault(false)

@@ -62,12 +62,20 @@ object AeroRustBridge {
         val luminance: IntArray,
     )
 
+    private const val EXIF_HEADER_MAX_BYTES = 128 * 1024
+    private const val MAX_IN_MEMORY_STRIP_BYTES = 25L * 1024L * 1024L
+
     fun parseExifMetadata(path: String): ParsedMediaMetadata {
         if (nativeLoaded) {
             val nativeMeta = runCatching {
                 val file = File(path)
                 if (!file.exists()) return@runCatching null
-                val parsed = parseExifBytes(file.readBytes())
+                val header = readHeaderBytes(file, EXIF_HEADER_MAX_BYTES)
+                if (header.isEmpty()) return@runCatching null
+                val parsed = parseExifBytes(header)
+                if (parsed.rawTags.isEmpty() && parsed.cameraMake == null && parsed.dateTaken == null) {
+                    return@runCatching null
+                }
                 ParsedMediaMetadata(
                     cameraMake = parsed.cameraMake,
                     cameraModel = parsed.cameraModel,
@@ -183,12 +191,12 @@ object AeroRustBridge {
             destination.parentFile?.mkdirs()
             val ext = source.extension.lowercase()
             when {
-                ext in setOf("jpg", "jpeg") && nativeLoaded -> {
+                ext in setOf("jpg", "jpeg") && nativeLoaded && source.length() <= MAX_IN_MEMORY_STRIP_BYTES -> {
                     val stripped = stripJpegMetadata(source.readBytes())
                     destination.writeBytes(stripped)
                 }
 
-                ext == "jxl" -> {
+                ext == "jxl" && source.length() <= MAX_IN_MEMORY_STRIP_BYTES -> {
                     val bitmap = decodeJxlPlaceholderOrNative(source.readBytes(), 4096) ?: return false
                     destination.outputStream().use { out ->
                         bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
@@ -246,6 +254,21 @@ object AeroRustBridge {
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun readHeaderBytes(file: File, maxBytes: Int): ByteArray {
+        val targetLen = minOf(file.length(), maxBytes.toLong()).toInt()
+        if (targetLen <= 0) return ByteArray(0)
+        val buffer = ByteArray(targetLen)
+        FileInputStream(file).use { input ->
+            var offset = 0
+            while (offset < targetLen) {
+                val read = input.read(buffer, offset, targetLen - offset)
+                if (read <= 0) break
+                offset += read
+            }
+            return if (offset == targetLen) buffer else buffer.copyOf(offset)
         }
     }
 

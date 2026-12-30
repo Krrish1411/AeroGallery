@@ -1,11 +1,8 @@
 package io.github.krrish1411.aerogallery.ui.player
 
-import android.content.ContentValues
 import android.content.Context
 import android.media.MediaMetadataRetriever
-import android.media.MediaScannerConnection
 import android.net.Uri
-import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +46,7 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.formatDuration
+import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
@@ -186,10 +184,8 @@ private fun exportTrimmedVideo(
     onDone: (String) -> Unit,
 ): Transformer {
     val srcFile = File(sourcePath)
-    val outFile = File(
-        srcFile.parentFile ?: context.cacheDir,
-        "${srcFile.nameWithoutExtension}_trim_${System.currentTimeMillis()}.mp4",
-    )
+    val displayName = "${srcFile.nameWithoutExtension}_trim_${System.currentTimeMillis()}.mp4"
+    val tempOut = File(context.cacheDir, displayName)
 
     val clipping = Media3Item.ClippingConfiguration.Builder()
         .setStartPositionMs(startMs.coerceAtLeast(0L))
@@ -211,32 +207,37 @@ private fun exportTrimmedVideo(
     val transformer = builder
         .addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                val realDurationMs = readVideoDurationMs(outFile.absolutePath)
-                MediaScannerConnection.scanFile(
-                    context,
-                    arrayOf(outFile.absolutePath),
-                    arrayOf("video/mp4"),
-                ) { _, scannedUri ->
-                    if (scannedUri != null && realDurationMs > 0L) {
-                        val values = ContentValues().apply {
-                            put(MediaStore.Video.Media.DURATION, realDurationMs)
+                CoroutineScope(Dispatchers.IO).launch {
+                    val realDurationMs = readVideoDurationMs(tempOut.absolutePath)
+                    val savedUri = ScopedMediaWriter.insertVideo(
+                        context = context,
+                        displayName = displayName,
+                        mimeType = "video/mp4",
+                        durationMs = realDurationMs,
+                    ) { out -> tempOut.inputStream().use { it.copyTo(out) } }
+                    tempOut.delete()
+                    launch(Dispatchers.Main) {
+                        if (savedUri != null) {
+                            onDone("Saved ${formatDuration(realDurationMs)} clip: $displayName")
+                        } else {
+                            onDone("Trim failed: could not save video to MediaStore")
                         }
-                        runCatching { context.contentResolver.update(scannedUri, values, null, null) }
-                    }
-                    CoroutineScope(Dispatchers.Main).launch {
-                        onDone("Saved ${formatDuration(realDurationMs)} clip: ${outFile.name}")
                     }
                 }
             }
 
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                tempOut.delete()
                 onDone("Trim failed: ${exportException.message ?: "codec error"}")
             }
         })
         .build()
 
-    runCatching { transformer.start(edited, outFile.absolutePath) }
-        .onFailure { err -> onDone("Trim failed: ${err.message ?: "unable to start"}") }
+    runCatching { transformer.start(edited, tempOut.absolutePath) }
+        .onFailure { err ->
+            tempOut.delete()
+            onDone("Trim failed: ${err.message ?: "unable to start"}")
+        }
 
     return transformer
 }

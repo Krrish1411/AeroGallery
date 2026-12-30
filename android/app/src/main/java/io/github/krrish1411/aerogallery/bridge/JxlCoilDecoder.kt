@@ -7,6 +7,7 @@ import coil3.decode.Decoder
 import coil3.decode.ImageSource
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import coil3.size.pxOrElse
 
 /**
  * Custom Coil 3 decoder registering `.jxl` (JPEG XL) support routed through
@@ -19,11 +20,13 @@ class JxlCoilDecoder(
 
     override suspend fun decode(): DecodeResult? {
         val bytes = source.source().readByteArray()
-        val maxDim = 2048
-        val bitmap = AeroRustBridge.decodeJxlPlaceholderOrNative(bytes, maxDim) ?: return null
+        val reqW = options.size.width.pxOrElse { 1024 }
+        val reqH = options.size.height.pxOrElse { 1024 }
+        val targetMaxDim = maxOf(reqW, reqH).coerceIn(256, 2048)
+        val bitmap = AeroRustBridge.decodeJxlPlaceholderOrNative(bytes, targetMaxDim) ?: return null
         return DecodeResult(
             image = bitmap.asImage(),
-            isSampled = false,
+            isSampled = targetMaxDim < 2048,
         )
     }
 

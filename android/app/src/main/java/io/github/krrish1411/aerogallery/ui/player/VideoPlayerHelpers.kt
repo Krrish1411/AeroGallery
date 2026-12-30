@@ -3,9 +3,9 @@ package io.github.krrish1411.aerogallery.ui.player
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import android.media.MediaScannerConnection
 import android.net.Uri
 import androidx.media3.common.MimeTypes
+import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -31,10 +31,15 @@ internal suspend fun grabFrameToGallery(
         retriever.release()
         bmp ?: return@withContext null
         val src = File(videoPath)
-        val out = File(src.parentFile, "${src.nameWithoutExtension}_frame_${System.currentTimeMillis()}.png")
-        out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val displayName = "${src.nameWithoutExtension}_frame_${System.currentTimeMillis()}.png"
+        val insertedUri = ScopedMediaWriter.insertImage(
+            context = context,
+            displayName = displayName,
+            mimeType = "image/png",
+        ) { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
         bmp.recycle()
-        MediaScannerConnection.scanFile(context, arrayOf(out.absolutePath), arrayOf("image/png"), null)
-        out
+        if (insertedUri != null) File(displayName) else null
     }.getOrNull()
 }

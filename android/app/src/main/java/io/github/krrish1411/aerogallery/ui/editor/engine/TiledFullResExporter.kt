@@ -2,13 +2,13 @@ package io.github.krrish1411.aerogallery.ui.editor.engine
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.media.MediaScannerConnection
 import androidx.exifinterface.media.ExifInterface
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge.ParsedMediaMetadata
+import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
 import io.github.krrish1411.aerogallery.ui.editor.tools.ExifFrameRenderer
 import io.github.krrish1411.aerogallery.ui.editor.tools.PerspectiveCropTool
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +17,7 @@ import java.io.File
 
 /**
  * OOM-safe high-resolution exporter (caps longest edge at 4096px + mutates in-place).
- * Applies custom `.cube` LUTs, rotation/flip, and optional EXIF gallery frame.
+ * Saves edited copies cleanly via [ScopedMediaWriter] (MediaStore Scoped Storage).
  */
 object TiledFullResExporter {
 
@@ -69,20 +69,33 @@ object TiledFullResExporter {
                 afterTransform
             }
 
-            val target = if (overwriteOriginal) {
-                sourceFile
-            } else {
-                File(sourceFile.parentFile, "${sourceFile.nameWithoutExtension}_aero_edit_${System.currentTimeMillis()}.jpg")
+            val quality = jpegQuality.coerceIn(70, 100)
+            if (overwriteOriginal) {
+                sourceFile.outputStream().use { stream ->
+                    finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
+                }
+                finalBitmap.recycle()
+                MediaScannerConnection.scanFile(context, arrayOf(sourceFile.absolutePath), arrayOf("image/jpeg"), null)
+                return@withContext sourceFile
             }
 
-            target.outputStream().use { stream ->
-                finalBitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(70, 100), stream)
+            val displayName = "${sourceFile.nameWithoutExtension}_aero_edit_${System.currentTimeMillis()}.jpg"
+            val tempOut = File(context.cacheDir, displayName)
+            tempOut.outputStream().use { stream ->
+                finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
             }
             finalBitmap.recycle()
+            preserveBasicExif(sourceFile, tempOut)
 
-            preserveBasicExif(sourceFile, target)
-            MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf("image/jpeg"), null)
-            target
+            val insertedUri = ScopedMediaWriter.insertImage(
+                context = context,
+                displayName = displayName,
+                mimeType = "image/jpeg",
+            ) { out ->
+                tempOut.inputStream().use { it.copyTo(out) }
+            }
+            tempOut.delete()
+            if (insertedUri != null) File(displayName) else null
         }.getOrNull()
     }
 

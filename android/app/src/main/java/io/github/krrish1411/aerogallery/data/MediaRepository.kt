@@ -2,8 +2,10 @@ package io.github.krrish1411.aerogallery.data
 
 import android.content.ContentUris
 import android.content.Context
+import android.content.IntentSender
 import android.os.Build
 import android.provider.MediaStore
+import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -145,32 +147,49 @@ class MediaRepository(
         dao.deleteVirtualAlbum(albumId)
     }
 
+    fun createTrashRequest(items: List<MediaItem>): IntentSender? {
+        if (items.isEmpty()) return null
+        return runCatching {
+            ScopedMediaWriter.createTrashIntentSender(context, items.map { it.contentUri })
+        }.getOrNull()
+    }
+
     suspend fun moveToRecycleBin(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            val source = File(item.path)
-            if (source.exists()) {
-                val target = File(binDir, "${System.currentTimeMillis()}_${item.displayName}")
-                source.copyTo(target, overwrite = true)
-                val deleted = source.delete() ||
-                    runCatching { context.contentResolver.delete(item.contentUri, null, null) > 0 }.getOrDefault(false)
-                if (!deleted) {
-                    target.delete()
-                    return@withContext false
-                }
-                dao.insertBinItem(
-                    RecycleBinEntity(
-                        originalMediaId = item.id,
-                        displayName = item.displayName,
-                        originalPath = item.path,
-                        binFilePath = target.absolutePath,
-                        mimeType = item.mimeType,
-                        sizeBytes = item.sizeBytes,
-                    ),
-                )
+            val target = File(binDir, "${System.currentTimeMillis()}_${item.displayName}")
+            val copied = context.contentResolver.openInputStream(item.contentUri)?.use { input ->
+                target.outputStream().use { out -> input.copyTo(out) }
                 true
-            } else {
-                false
+            } ?: run {
+                val source = File(item.path)
+                if (source.exists()) {
+                    source.copyTo(target, overwrite = true)
+                    true
+                } else {
+                    false
+                }
             }
+            if (!copied) return@withContext false
+
+            val deleted = runCatching {
+                context.contentResolver.delete(item.contentUri, null, null) > 0
+            }.getOrDefault(false) || runCatching { File(item.path).delete() }.getOrDefault(false)
+
+            if (!deleted) {
+                target.delete()
+                return@withContext false
+            }
+            dao.insertBinItem(
+                RecycleBinEntity(
+                    originalMediaId = item.id,
+                    displayName = item.displayName,
+                    originalPath = item.path,
+                    binFilePath = target.absolutePath,
+                    mimeType = item.mimeType,
+                    sizeBytes = item.sizeBytes,
+                ),
+            )
+            true
         }.getOrDefault(false)
     }
 

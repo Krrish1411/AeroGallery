@@ -2,7 +2,6 @@ package io.github.krrish1411.aerogallery.ui.tools
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaScannerConnection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +44,7 @@ import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
 import io.github.krrish1411.aerogallery.data.formatBytes
+import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
 import io.github.krrish1411.aerogallery.ui.components.AeroProgressBanner
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
@@ -214,19 +214,25 @@ fun BatchJxlConverterScreen(
                                 if (src.exists()) {
                                     runCatching {
                                         val bmp = BitmapFactory.decodeFile(src.absolutePath) ?: return@runCatching
-                                        val out = File(src.parentFile, "${src.nameWithoutExtension}_aero_opt.webp")
-                                        out.outputStream().use { stream ->
+                                        val outName = "${src.nameWithoutExtension}_aero_opt.webp"
+                                        val tempOut = File(context.cacheDir, outName)
+                                        tempOut.outputStream().use { stream ->
                                             bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, stream)
                                         }
                                         bmp.recycle()
-                                        if (out.exists() && out.length() in 1 until src.length()) {
-                                            saved += src.length() - out.length()
-                                            converted++
-                                            MediaScannerConnection.scanFile(context, arrayOf(out.absolutePath), arrayOf("image/webp"), null)
-                                            if (trashOrig) onTrashOriginal(item)
-                                        } else {
-                                            out.delete()
+                                        if (tempOut.exists() && tempOut.length() in 1 until src.length()) {
+                                            val uri = ScopedMediaWriter.insertImage(
+                                                context = context,
+                                                displayName = outName,
+                                                mimeType = "image/webp",
+                                            ) { out -> tempOut.inputStream().use { it.copyTo(out) } }
+                                            if (uri != null) {
+                                                saved += src.length() - tempOut.length()
+                                                converted++
+                                                if (trashOrig) onTrashOriginal(item)
+                                            }
                                         }
+                                        tempOut.delete()
                                     }
                                 }
                                 withContext(Dispatchers.Main) {
