@@ -1,5 +1,6 @@
 package io.github.krrish1411.aerogallery.ui.editor
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,12 +14,15 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,11 +45,23 @@ import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlin.math.abs
 
+private enum class AdjustTool(val label: String, val range: ClosedFloatingPointRange<Float>) {
+    EXPOSURE("Exposure", -2f..2f),
+    CONTRAST("Contrast", -1f..1f),
+    HIGHLIGHTS("Highlights", -1f..1f),
+    SHADOWS("Shadows", -1f..1f),
+    SATURATION("Saturation", -1f..1f),
+    WARMTH("Warmth", -1f..1f),
+    SHARPEN("Sharpen", 0f..1f),
+    VIGNETTE("Vignette", 0f..1f),
+}
+
 @Composable
 fun EditorControlsDock(
     category: EditorCategory,
     state: EditState,
     lutCatalog: List<LutPreset>,
+    miniSource: Bitmap?,
     onCategoryChange: (EditorCategory) -> Unit,
     onStatePreviewChange: (EditState) -> Unit,
     onStateCommit: () -> Unit,
@@ -56,6 +72,7 @@ fun EditorControlsDock(
     val colors = Aero.colors
     var selectedHslIdx by remember { mutableIntStateOf(0) }
     var selectedLutCategory by remember { mutableStateOf("All") }
+    var selectedAdjust by remember { mutableStateOf(AdjustTool.EXPOSURE) }
 
     val lutCategories = remember(lutCatalog) {
         listOf("All") + lutCatalog.map { it.category }.filter { it != "All" }.distinct()
@@ -70,10 +87,15 @@ fun EditorControlsDock(
             .background(colors.bgSurface)
             .padding(top = 8.dp, bottom = 12.dp),
     ) {
-        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(142.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(166.dp)) {
             when (category) {
                 EditorCategory.FILTERS -> {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (state.activeLutId != "none") {
+                            DetentSlider("Intensity", state.lutIntensity, 0f..1f, 1f, onStateCommit) {
+                                onStatePreviewChange(state.copy(lutIntensity = it))
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -91,55 +113,78 @@ fun EditorControlsDock(
                                 }
                             }
                         }
+                        EditorPresetStrip(
+                            miniSource = miniSource,
+                            luts = filteredLuts,
+                            activeLutId = state.activeLutId,
+                            onSelectLut = { lut -> onStateCommit(); onStatePreviewChange(state.copy(activeLutId = lut.id)) },
+                            onImportCubeClick = onImportCubeClick,
+                        )
+                    }
+                }
+
+                EditorCategory.LIGHT, EditorCategory.COLOR, EditorCategory.CURVES -> {
+                    val value = when (selectedAdjust) {
+                        AdjustTool.EXPOSURE -> state.exposure
+                        AdjustTool.CONTRAST -> state.contrast
+                        AdjustTool.HIGHLIGHTS -> state.highlights
+                        AdjustTool.SHADOWS -> state.shadows
+                        AdjustTool.SATURATION -> state.saturation
+                        AdjustTool.WARMTH -> state.temperature
+                        AdjustTool.SHARPEN -> state.sharpen
+                        AdjustTool.VIGNETTE -> state.vignette
+                    }
+                    fun updateTool(v: Float) = when (selectedAdjust) {
+                        AdjustTool.EXPOSURE -> state.copy(exposure = v)
+                        AdjustTool.CONTRAST -> state.copy(contrast = v)
+                        AdjustTool.HIGHLIGHTS -> state.copy(highlights = v)
+                        AdjustTool.SHADOWS -> state.copy(shadows = v)
+                        AdjustTool.SATURATION -> state.copy(saturation = v)
+                        AdjustTool.WARMTH -> state.copy(temperature = v)
+                        AdjustTool.SHARPEN -> state.copy(sharpen = v)
+                        AdjustTool.VIGNETTE -> state.copy(vignette = v)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        DetentSlider(selectedAdjust.label, value, selectedAdjust.range, 0f, onStateCommit, showReset = value != 0f) {
+                            onStatePreviewChange(updateTool(it))
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            filteredLuts.forEach { lut ->
-                                val active = state.activeLutId == lut.id
-                                Box(
+                            AdjustTool.entries.forEach { tool ->
+                                val active = selectedAdjust == tool
+                                val modified = when (tool) {
+                                    AdjustTool.EXPOSURE -> state.exposure != 0f
+                                    AdjustTool.CONTRAST -> state.contrast != 0f
+                                    AdjustTool.HIGHLIGHTS -> state.highlights != 0f
+                                    AdjustTool.SHADOWS -> state.shadows != 0f
+                                    AdjustTool.SATURATION -> state.saturation != 0f
+                                    AdjustTool.WARMTH -> state.temperature != 0f
+                                    AdjustTool.SHARPEN -> state.sharpen != 0f
+                                    AdjustTool.VIGNETTE -> state.vignette != 0f
+                                }
+                                Column(
                                     modifier = Modifier
-                                        .defaultMinSize(minHeight = 40.dp)
+                                        .defaultMinSize(minHeight = 44.dp)
                                         .clip(RoundedCornerShape(AeroTokens.RadiusControl))
                                         .background(if (active) colors.accent else colors.bgSurfaceAlt)
-                                        .border(1.dp, if (active) colors.accent else colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusControl))
-                                        .clickable { onStateCommit(); onStatePreviewChange(state.copy(activeLutId = lut.id)) }
+                                        .clickable { selectedAdjust = tool }
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    contentAlignment = Alignment.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    Text(lut.name, style = MaterialTheme.typography.labelMedium, color = if (active) colors.onAccent else colors.textPrimary)
+                                    Text(tool.label, style = MaterialTheme.typography.labelMedium, color = if (active) colors.onAccent else colors.textPrimary)
+                                    if (modified) {
+                                        Spacer(Modifier.height(3.dp))
+                                        Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(if (active) colors.onAccent else colors.accent))
+                                    }
                                 }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 40.dp)
-                                    .clip(RoundedCornerShape(AeroTokens.RadiusControl))
-                                    .background(colors.bgSurfaceAlt)
-                                    .border(1.dp, colors.accent, RoundedCornerShape(AeroTokens.RadiusControl))
-                                    .clickable { onImportCubeClick() }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) { Text("Import .cube", style = MaterialTheme.typography.labelMedium, color = colors.accent) }
-                        }
-                        if (state.activeLutId != "none") {
-                            DetentSlider("LUT Intensity", state.lutIntensity, 0f..1f, 0f, onStateCommit) {
-                                onStatePreviewChange(state.copy(lutIntensity = it))
                             }
                         }
                     }
                 }
 
-                EditorCategory.LIGHT -> Column {
-                    DetentSlider("Exposure", state.exposure, -2f..2f, 0f, onStateCommit) { onStatePreviewChange(state.copy(exposure = it)) }
-                    DetentSlider("Contrast", state.contrast, -1f..1f, 0f, onStateCommit) { onStatePreviewChange(state.copy(contrast = it)) }
-                }
-
-                EditorCategory.COLOR -> Column {
-                    DetentSlider("Saturation", state.saturation, -1f..1f, 0f, onStateCommit) { onStatePreviewChange(state.copy(saturation = it)) }
-                    DetentSlider("Warmth", state.temperature, -1f..1f, 0f, onStateCommit) { onStatePreviewChange(state.copy(temperature = it)) }
-                }
-
-                EditorCategory.HSL -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                EditorCategory.HSL -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         HslColor.entries.forEachIndexed { idx, band ->
                             val active = idx == selectedHslIdx
@@ -148,7 +193,7 @@ fun EditorControlsDock(
                                     .clip(RoundedCornerShape(AeroTokens.RadiusPill))
                                     .background(if (active) colors.accent else colors.bgSurfaceAlt)
                                     .clickable { selectedHslIdx = idx }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                             ) { Text(band.label, style = MaterialTheme.typography.labelSmall, color = if (active) colors.onAccent else colors.textSecondary) }
                         }
                     }
@@ -160,19 +205,15 @@ fun EditorControlsDock(
                     }
                 }
 
-                EditorCategory.CURVES -> Column {
-                    DetentSlider("Shadows Lift", state.shadows, -1f..1f, 0f, onStateCommit) { onStatePreviewChange(state.copy(shadows = it)) }
-                    DetentSlider("Highlights", state.highlights, -1f..1f, 0f, onStateCommit) { onStatePreviewChange(state.copy(highlights = it)) }
-                }
-
                 EditorCategory.TOOLS -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ToolActionChip("Rotate 90°", { onStateCommit(); onStatePreviewChange(state.copy(rotationDegrees = (state.rotationDegrees + 90f) % 360f)) }, Modifier.weight(1f))
-                        ToolActionChip("Flip H", { onStateCommit(); onStatePreviewChange(state.copy(flipHorizontal = !state.flipHorizontal)) }, Modifier.weight(1f))
+                        ToolActionChip("Rotate -90°", { onStateCommit(); onStatePreviewChange(state.copy(rotationDegrees = (state.rotationDegrees + 270f) % 360f)) }, Modifier.weight(1f))
+                        ToolActionChip("Rotate +90°", { onStateCommit(); onStatePreviewChange(state.copy(rotationDegrees = (state.rotationDegrees + 90f) % 360f)) }, Modifier.weight(1f))
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ToolActionChip("Flip H", { onStateCommit(); onStatePreviewChange(state.copy(flipHorizontal = !state.flipHorizontal)) }, Modifier.weight(1f))
                         ToolActionChip("Copy Edits", onCopyRecipe, Modifier.weight(1f))
-                        ToolActionChip("Paste Edits", onPasteRecipe, Modifier.weight(1f))
+                        ToolActionChip("Paste", onPasteRecipe, Modifier.weight(1f))
                     }
                 }
 
@@ -191,14 +232,15 @@ fun EditorControlsDock(
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            EditorCategory.entries.forEach { cat ->
+            listOf(EditorCategory.FILTERS, EditorCategory.LIGHT, EditorCategory.HSL, EditorCategory.TOOLS, EditorCategory.FRAME).forEach { cat ->
                 val selected = cat == category
+                val label = if (cat == EditorCategory.LIGHT) "Adjust" else cat.label
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 40.dp)
@@ -208,11 +250,7 @@ fun EditorControlsDock(
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = cat.label,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
-                        color = if (selected) colors.accent else colors.textSecondary,
-                    )
+                    Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium), color = if (selected) colors.accent else colors.textSecondary)
                 }
             }
         }
@@ -226,13 +264,21 @@ private fun DetentSlider(
     range: ClosedFloatingPointRange<Float>,
     detent: Float,
     onCommit: () -> Unit,
+    showReset: Boolean = false,
     onChange: (Float) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = Aero.colors.textSecondary)
-            Text("%.2f".format(value), style = MaterialTheme.typography.labelMedium.tnum(), color = Aero.colors.textPrimary)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("%.2f".format(value), style = MaterialTheme.typography.labelMedium.tnum(), color = Aero.colors.textPrimary)
+                if (showReset) {
+                    TextButton(onClick = { onCommit(); onChange(detent) }) {
+                        Text("Reset", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
         }
         Slider(
             value = value,
@@ -259,5 +305,5 @@ private fun ToolActionChip(label: String, onClick: () -> Unit, modifier: Modifie
             .border(1.dp, Aero.colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = MaterialTheme.typography.labelLarge, color = Aero.colors.textPrimary) }
+    ) { Text(label, style = MaterialTheme.typography.labelMedium, color = Aero.colors.textPrimary) }
 }

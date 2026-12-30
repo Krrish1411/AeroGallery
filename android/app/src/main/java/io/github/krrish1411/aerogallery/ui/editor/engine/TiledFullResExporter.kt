@@ -34,19 +34,11 @@ object TiledFullResExporter {
         jpegQuality: Int = 94,
     ): File? = withContext(Dispatchers.IO) {
         runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(sourceFile.absolutePath, bounds)
-            var sampleSize = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > MAX_EXPORT_DIM) {
-                sampleSize *= 2
-            }
-
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inMutable = true
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val mutable = BitmapFactory.decodeFile(sourceFile.absolutePath, opts) ?: return@withContext null
+            val mutable = ExifBitmapLoader.decodeOrientedBitmap(
+                path = sourceFile.absolutePath,
+                maxDimension = MAX_EXPORT_DIM,
+                mutable = true,
+            ) ?: return@withContext null
             val canvas = Canvas(mutable)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                 colorFilter = ColorMatrixColorFilter(AeroShaderPipeline.buildPreviewColorMatrix(state, lutPreset))

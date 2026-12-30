@@ -29,6 +29,7 @@ import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.platform.BiometricStrongHelper
 import io.github.krrish1411.aerogallery.platform.VaultLockGuard
 import io.github.krrish1411.aerogallery.ui.components.AeroTab
+import io.github.krrish1411.aerogallery.ui.editor.EditorPhotoPickerSheet
 import io.github.krrish1411.aerogallery.ui.editor.PhotoEditorScreen
 import io.github.krrish1411.aerogallery.ui.photos.MediaInfoSheet
 import io.github.krrish1411.aerogallery.ui.photos.MediaViewerScreen
@@ -101,6 +102,7 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
     var isInitialLoading by remember { mutableStateOf(true) }
     var viewerStartItem by remember { mutableStateOf<MediaItem?>(null) }
     var editorTarget by remember { mutableStateOf<MediaItem?>(null) }
+    var showEditorPicker by remember { mutableStateOf(false) }
     var playerTarget by remember { mutableStateOf<MediaItem?>(null) }
     var shareTargets by remember { mutableStateOf<List<MediaItem>?>(null) }
     var infoTarget by remember { mutableStateOf<MediaItem?>(null) }
@@ -144,6 +146,7 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
     AeroTheme(settings.themeMode, settings.accentPreset, settings.reducedMotion) {
         val canHandleBack = infoTarget != null ||
             shareTargets != null ||
+            showEditorPicker ||
             playerTarget != null ||
             editorTarget != null ||
             activeToolRoute != null ||
@@ -156,6 +159,7 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
             when {
                 infoTarget != null -> infoTarget = null
                 shareTargets != null -> shareTargets = null
+                showEditorPicker -> showEditorPicker = false
                 playerTarget != null -> playerTarget = null
                 editorTarget != null -> editorTarget = null
                 activeToolRoute != null -> activeToolRoute = null
@@ -214,6 +218,7 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
                     onBack = { editorTarget = null },
                     onSaved = { msg -> editorTarget = null; refreshMedia(); notify(msg) },
                     onNotify = notify,
+                    onPickAnotherPhoto = { showEditorPicker = true },
                 )
                 activeToolRoute == "link" -> LinkViewerScreen({ activeToolRoute = null }, notify)
                 activeToolRoute == "heavy" -> HeavyMediaScreen(mediaItems, { activeToolRoute = null }) { item ->
@@ -287,10 +292,7 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
                     onShareSelected = { shareTargets = it },
                     onOpenRecycleBin = { activeToolRoute = "bin" },
                     onOpenLinkViewer = { activeToolRoute = "link" },
-                    onOpenProEditor = {
-                        val newestPhoto = mediaItems.firstOrNull { !it.isVideo }
-                        if (newestPhoto != null) editorTarget = newestPhoto else notify("No photos found to edit")
-                    },
+                    onOpenProEditor = { showEditorPicker = true },
                     onOpenTool = { id -> activeToolRoute = id },
                     onOpenVault = { vaultRoute = if (app.vaultRepository.isConfigured()) "gate" else "setup" },
                 )
@@ -304,6 +306,13 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
                 SmartShareSheet(targets, settings.shareJxlAsJpgDefault, settings.stripExifOnShareDefault, app.cacheManager, notify) { shareTargets = null }
             }
             infoTarget?.let { target -> MediaInfoSheet(target) { infoTarget = null } }
+            if (showEditorPicker) {
+                EditorPhotoPickerSheet(
+                    media = mediaItems,
+                    onPick = { chosen -> showEditorPicker = false; editorTarget = chosen },
+                    onDismiss = { showEditorPicker = false },
+                )
+            }
         }
     }
 }

@@ -1,7 +1,6 @@
 package io.github.krrish1411.aerogallery.ui.editor
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -22,6 +21,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -55,6 +55,7 @@ import io.github.krrish1411.aerogallery.ui.editor.engine.CubeLutData
 import io.github.krrish1411.aerogallery.ui.editor.engine.CubeLutParser
 import io.github.krrish1411.aerogallery.ui.editor.engine.EditState
 import io.github.krrish1411.aerogallery.ui.editor.engine.EditorCategory
+import io.github.krrish1411.aerogallery.ui.editor.engine.ExifBitmapLoader
 import io.github.krrish1411.aerogallery.ui.editor.engine.TiledFullResExporter
 import io.github.krrish1411.aerogallery.ui.editor.tools.EditRecipeClipboard
 import io.github.krrish1411.aerogallery.ui.editor.tools.ExifFrameRenderer
@@ -66,9 +67,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Aero Way Pro GPU Photo Editor (Phase 2 Task 2.2).
- * Supports all 108 LUTs, custom `.cube` LUTs, rotation/flip, live EXIF frame preview,
- * capped undo/redo (30 entries), and OOM-safe export.
+ * Aero Way Pro GPU Photo Editor (Phase 3 Overhaul).
+ * Uses EXIF-oriented loading, per-photo isolated undo/redo state,
+ * live mini filter previews, and inline tap-to-adjust precision sliders.
  */
 @Composable
 fun PhotoEditorScreen(
@@ -76,6 +77,7 @@ fun PhotoEditorScreen(
     onBack: () -> Unit,
     onSaved: (String) -> Unit,
     onNotify: (String) -> Unit,
+    onPickAnotherPhoto: (() -> Unit)? = null,
 ) {
     val colors = Aero.colors
     val context = LocalContext.current
@@ -83,18 +85,19 @@ fun PhotoEditorScreen(
 
     val lutCatalog = remember { CubeLutParser.loadCatalog(context) }
     var proxyBitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
+    var miniSource by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     var previewBitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     var metadata by remember(item.id) { mutableStateOf<ParsedMediaMetadata?>(null) }
     var customCubeLut by remember(item.id) { mutableStateOf<CubeLutData?>(null) }
     var histogram by remember(item.id) { mutableStateOf<RgbHistogram?>(null) }
-    var showHistogram by remember { mutableStateOf(false) }
-    var showOriginal by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var category by remember { mutableStateOf(EditorCategory.FILTERS) }
+    var showHistogram by remember(item.id) { mutableStateOf(false) }
+    var showOriginal by remember(item.id) { mutableStateOf(false) }
+    var saving by remember(item.id) { mutableStateOf(false) }
+    var category by remember(item.id) { mutableStateOf(EditorCategory.FILTERS) }
 
-    val undoStack = remember { mutableStateListOf<EditState>() }
-    val redoStack = remember { mutableStateListOf<EditState>() }
-    var editState by remember { mutableStateOf(EditState()) }
+    val undoStack = remember(item.id) { mutableStateListOf<EditState>() }
+    val redoStack = remember(item.id) { mutableStateListOf<EditState>() }
+    var editState by remember(item.id) { mutableStateOf(EditState()) }
 
     val pushUndoSnapshot: () -> Unit = {
         while (undoStack.size >= 30) undoStack.removeAt(0)
@@ -120,10 +123,9 @@ fun PhotoEditorScreen(
     LaunchedEffect(item.id) {
         withContext(Dispatchers.IO) {
             metadata = AeroRustBridge.parseExifMetadata(item.path)
-            val raw = BitmapFactory.decodeFile(item.path) ?: return@withContext
-            val proxy = AeroShaderPipeline.createProxyBitmap(raw)
-            if (proxy !== raw) raw.recycle()
+            val proxy = ExifBitmapLoader.decodeOrientedBitmap(item.path, maxDimension = 1600) ?: return@withContext
             proxyBitmap = proxy
+            miniSource = createSquareMiniCrop(proxy, 120)
             previewBitmap = proxy
             histogram = AeroRustBridge.computeHistogram(proxy)
         }
@@ -155,12 +157,17 @@ fun PhotoEditorScreen(
             .navigationBarsPadding(),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color.White) }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onPickAnotherPhoto != null) {
+                    IconButton(onClick = onPickAnotherPhoto) {
+                        Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Change Photo", tint = Color.White)
+                    }
+                }
                 IconButton(enabled = undoStack.isNotEmpty(), onClick = {
                     redoStack.add(editState)
                     editState = undoStack.removeAt(undoStack.lastIndex)
@@ -201,7 +208,7 @@ fun PhotoEditorScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .pointerInput(Unit) {
+                .pointerInput(item.id) {
                     detectTapGestures(onPress = { showOriginal = true; tryAwaitRelease(); showOriginal = false })
                 },
             contentAlignment = Alignment.Center,
@@ -226,6 +233,7 @@ fun PhotoEditorScreen(
             category = category,
             state = editState,
             lutCatalog = lutCatalog,
+            miniSource = miniSource,
             onCategoryChange = { category = it },
             onStatePreviewChange = { editState = it },
             onStateCommit = pushUndoSnapshot,
