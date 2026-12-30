@@ -56,22 +56,22 @@ fun VideoAndPeopleSettingsSection(
 ) {
     val colors = Aero.colors
     Text(
-        text = "Hardware Media3 + lazy stripped FFmpeg decoders · 0 MB idle RAM",
+        text = "Hardware-Accelerated Media3 ExoPlayer · 0 MB idle RAM",
         style = MaterialTheme.typography.bodyMedium,
         color = colors.textSecondary,
     )
     Spacer(Modifier.height(12.dp))
     Text(
-        text = "Optional People Pack",
+        text = "On-Device People Clustering",
         style = MaterialTheme.typography.labelLarge,
         color = colors.textPrimary,
     )
     Spacer(Modifier.height(4.dp))
     Text(
         text = if (peopleInstalled) {
-            "Installed (${formatBytes(peopleSizeBytes)}) · Scans while charging & idle (Vault excluded)"
+            "Installed (${formatBytes(peopleSizeBytes)}) · Vault excluded"
         } else {
-            "Not installed (~6.4 MB · 100% on-device DBSCAN)"
+            "Coming in v1.1 (100% offline, opt-in download)"
         },
         style = MaterialTheme.typography.bodyMedium.tnum(),
         color = colors.textSecondary,

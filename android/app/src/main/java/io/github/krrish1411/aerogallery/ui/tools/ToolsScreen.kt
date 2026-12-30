@@ -60,7 +60,7 @@ private val toolTiles = listOf(
     ToolTile("heavy", "Heavy Media", "Find largest files", Icons.Outlined.Storage, null),
     ToolTile("duplicates", "Duplicate Finder", "SHA-256 & dHash", Icons.Outlined.FilterNone, null),
     ToolTile("swipe", "Smart Swipe", "Isolated cleanup", Icons.Outlined.CleaningServices, null),
-    ToolTile("jxl", "Batch JXL", "Lossless compression", Icons.Outlined.Compress, null),
+    ToolTile("jxl", "WebP Optimizer", "Lossless / HQ WebP", Icons.Outlined.Compress, null),
     ToolTile("date", "EXIF Date Fix", "Repair timestamps", Icons.Outlined.EditCalendar, null),
 )
 

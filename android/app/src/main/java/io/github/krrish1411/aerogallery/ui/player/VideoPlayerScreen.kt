@@ -286,11 +286,15 @@ fun VideoPlayerScreen(
 
     if (showTrackSheet) {
         PlayerTrackSheet(
-            speed = speed, aspectMode = aspectMode, subtitleOffsetMs = subtitleOffsetMs, sleepTimerMinutes = sleepTimerMinutes,
-            onSpeedChange = { speed = it }, onAspectChange = { aspectMode = it },
-            onSubtitleOffsetChange = { subtitleOffsetMs = it },
+            speed = speed,
+            aspectMode = aspectMode,
+            sleepTimerMinutes = sleepTimerMinutes,
+            onSpeedChange = { speed = it },
+            onAspectChange = { aspectMode = it },
             onPickSubtitleFile = { subPicker.launch(arrayOf("*/*")) },
-            onSleepTimerChange = { sleepTimerMinutes = it }, onDismiss = { showTrackSheet = false },
+            onSleepTimerChange = { sleepTimerMinutes = it },
+            onDismiss = { showTrackSheet = false },
+            player = player,
         )
     }
 

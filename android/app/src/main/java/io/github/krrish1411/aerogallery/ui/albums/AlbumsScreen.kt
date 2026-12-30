@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,6 +64,9 @@ fun AlbumsScreen(
     onDeleteVirtualAlbum: (Long) -> Unit,
     onVaultPlaceholderClick: () -> Unit,
     onFolderClick: (FolderSummary) -> Unit,
+    onHideFolder: (FolderSummary) -> Unit = {},
+    onOpenVirtualAlbum: (VirtualAlbumEntity) -> Unit = {},
+    onAddSampleToAlbum: (Long) -> Unit = {},
     peopleInstalled: Boolean = false,
     people: List<PersonCluster> = emptyList(),
     onPersonClick: (PersonCluster) -> Unit = {},
@@ -145,18 +149,34 @@ fun AlbumsScreen(
                                     .background(colors.bgSurfaceAlt),
                             )
                             Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = folder.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${folder.itemCount} items",
-                                style = MaterialTheme.typography.labelMedium.tnum(),
-                                color = colors.textSecondary,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = folder.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${folder.itemCount} items",
+                                        style = MaterialTheme.typography.labelMedium.tnum(),
+                                        color = colors.textSecondary,
+                                    )
+                                }
+                                IconButton(onClick = { onHideFolder(folder) }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.VisibilityOff,
+                                        contentDescription = "Hide folder",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -178,11 +198,12 @@ fun AlbumsScreen(
                                 .clip(RoundedCornerShape(AeroTokens.RadiusCard))
                                 .background(colors.bgSurface)
                                 .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
+                                .clickable { onOpenVirtualAlbum(album) }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 Icon(
                                     imageVector = Icons.Outlined.Collections,
                                     contentDescription = null,
@@ -196,12 +217,21 @@ fun AlbumsScreen(
                                     color = colors.textPrimary,
                                 )
                             }
-                            IconButton(onClick = { onDeleteVirtualAlbum(album.id) }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = "Delete Album",
-                                    tint = colors.textSecondary,
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { onAddSampleToAlbum(album.id) }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = "Add to Album",
+                                        tint = colors.accent,
+                                    )
+                                }
+                                IconButton(onClick = { onDeleteVirtualAlbum(album.id) }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Delete Album",
+                                        tint = colors.textSecondary,
+                                    )
+                                }
                             }
                         }
                     }

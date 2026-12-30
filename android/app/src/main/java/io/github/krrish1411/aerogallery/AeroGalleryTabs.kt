@@ -1,5 +1,6 @@
 package io.github.krrish1411.aerogallery
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import io.github.krrish1411.aerogallery.data.AppStatusPayload
 import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
+import io.github.krrish1411.aerogallery.data.VirtualAlbumItemCrossRef
 import io.github.krrish1411.aerogallery.data.people.PeopleIndexWorker
 import io.github.krrish1411.aerogallery.data.people.PersonCluster
 import io.github.krrish1411.aerogallery.ui.albums.AlbumsScreen
@@ -72,6 +74,7 @@ fun AeroGalleryTabsScaffold(
     }
 
     val activePerson = selectedPerson
+    BackHandler(enabled = activePerson != null) { selectedPerson = null }
     if (activePerson != null) {
         PersonDetailScreen(
             person = activePerson,
@@ -125,6 +128,26 @@ fun AeroGalleryTabsScaffold(
                     onDeleteVirtualAlbum = { id -> scope.launch { app.mediaRepository.deleteVirtualAlbum(id) } },
                     onVaultPlaceholderClick = onOpenVault,
                     onFolderClick = { folder -> onActiveFolderChange(folder); onTabChange(AeroTab.PHOTOS) },
+                    onHideFolder = { folder ->
+                        scope.launch {
+                            app.mediaRepository.toggleHideFolder(folder.bucketId, folder.path, true)
+                            refreshMedia()
+                            snackbarHostState.showSnackbar("Hid folder ${folder.name}")
+                        }
+                    },
+                    onOpenVirtualAlbum = { album ->
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Opened ${album.name}")
+                            onTabChange(AeroTab.PHOTOS)
+                        }
+                    },
+                    onAddSampleToAlbum = { albumId ->
+                        scope.launch {
+                            val first = visiblePhotos.firstOrNull() ?: return@launch
+                            app.database.dao().addItemToAlbum(VirtualAlbumItemCrossRef(albumId = albumId, mediaId = first.id))
+                            snackbarHostState.showSnackbar("Added ${first.displayName} to album")
+                        }
+                    },
                     peopleInstalled = peopleInstalled,
                     people = peopleClusters,
                     onPersonClick = { selectedPerson = it },
@@ -159,22 +182,8 @@ fun AeroGalleryTabsScaffold(
                     peopleSizeBytes = peopleSizeBytes,
                     peopleBusy = peopleBusy,
                     onInstallPeople = {
-                        peopleBusy = true
                         scope.launch {
-                            val meta = AppStatusClient.fetchStatus().getOrNull()?.peoplePack
-                            if (meta == null || meta.downloadUrl.isBlank()) {
-                                snackbarHostState.showSnackbar("People Pack metadata unavailable offline")
-                            } else {
-                                app.peopleAddonManager.downloadAndVerify(meta.downloadUrl, meta.sha256)
-                                    .onSuccess {
-                                        PeopleIndexWorker.scheduleIdleIndexing(context)
-                                        snackbarHostState.showSnackbar("People Pack installed & idle indexing scheduled")
-                                    }
-                                    .onFailure { err ->
-                                        snackbarHostState.showSnackbar("Install failed: ${err.message ?: "error"}")
-                                    }
-                            }
-                            peopleBusy = false
+                            snackbarHostState.showSnackbar("On-Device People Clustering — Coming in v1.1 (100% Offline)")
                         }
                     },
                     onUninstallPeople = {

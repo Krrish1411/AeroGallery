@@ -138,7 +138,7 @@ fun BatchJxlConverterScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
             }
-            Text("Batch Optimizer", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
+            Text("Batch WebP Optimizer", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
         }
 
         Column(
@@ -216,8 +216,9 @@ fun BatchJxlConverterScreen(
                                         val bmp = BitmapFactory.decodeFile(src.absolutePath) ?: return@runCatching
                                         val outName = "${src.nameWithoutExtension}_aero_opt.webp"
                                         val tempOut = File(context.cacheDir, outName)
+                                        val format = if (quality >= 98) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
                                         tempOut.outputStream().use { stream ->
-                                            bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, stream)
+                                            bmp.compress(format, quality, stream)
                                         }
                                         bmp.recycle()
                                         if (tempOut.exists() && tempOut.length() in 1 until src.length()) {

@@ -1,5 +1,6 @@
 package io.github.krrish1411.aerogallery.ui.player
 
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -17,14 +18,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
@@ -36,23 +40,26 @@ enum class VideoAspectMode(val label: String) {
     RATIO_16_9("16:9"),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@OptIn(UnstableApi::class)
 @Composable
 fun PlayerTrackSheet(
     speed: Float,
     aspectMode: VideoAspectMode,
-    subtitleOffsetMs: Int,
     sleepTimerMinutes: Int,
     onSpeedChange: (Float) -> Unit,
     onAspectChange: (VideoAspectMode) -> Unit,
-    onSubtitleOffsetChange: (Int) -> Unit,
     onPickSubtitleFile: () -> Unit,
     onSleepTimerChange: (Int) -> Unit,
     onDismiss: () -> Unit,
+    player: ExoPlayer? = null,
 ) {
     val colors = Aero.colors
     val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f)
     val timers = listOf(0, 15, 30, 60)
+
+    val audioGroups = player?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_AUDIO } ?: emptyList()
+    val textGroups = player?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_TEXT } ?: emptyList()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -90,20 +97,31 @@ fun PlayerTrackSheet(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Subtitle Sync Offset", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
-                    Text("${subtitleOffsetMs} ms", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.textPrimary)
+            if (audioGroups.isNotEmpty() && player != null) {
+                TrackGroupSelector("Audio Track", audioGroups, allowOff = false) { group, index ->
+                    val params = player.trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(index)))
+                        .build()
+                    player.trackSelectionParameters = params
                 }
-                Slider(
-                    value = subtitleOffsetMs.toFloat(),
-                    onValueChange = { onSubtitleOffsetChange(it.toInt()) },
-                    valueRange = -5000f..5000f,
-                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Subtitles", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+                if (textGroups.isNotEmpty() && player != null) {
+                    TrackGroupSelector("Embedded", textGroups, allowOff = true, onDisable = {
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                            .build()
+                    }) { group, index ->
+                        val params = player.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(index)))
+                            .build()
+                        player.trackSelectionParameters = params
+                    }
+                }
                 TextButton(onClick = onPickSubtitleFile) {
                     Text("Load External Subtitle (.srt / .ass / .vtt)")
                 }
@@ -121,6 +139,40 @@ fun PlayerTrackSheet(
             }
 
             Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun TrackGroupSelector(
+    label: String,
+    groups: List<Tracks.Group>,
+    allowOff: Boolean,
+    onDisable: () -> Unit = {},
+    onSelect: (Tracks.Group, Int) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Aero.colors.textSecondary)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (allowOff) {
+                val noneSelected = groups.none { it.isSelected }
+                OptionChip("Off", noneSelected) { onDisable() }
+            }
+            groups.forEachIndexed { gIdx, group ->
+                for (i in 0 until group.length) {
+                    val fmt = group.getTrackFormat(i)
+                    val title = listOfNotNull(
+                        fmt.label,
+                        fmt.language?.uppercase(),
+                        fmt.sampleMimeType?.substringAfterLast('/')?.uppercase(),
+                    ).joinToString(" · ").ifBlank { "Track ${gIdx + 1}" }
+                    OptionChip(title, group.isTrackSelected(i)) { onSelect(group, i) }
+                }
+            }
         }
     }
 }

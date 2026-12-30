@@ -48,7 +48,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem as Media3Item
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
@@ -207,11 +212,25 @@ fun LinkViewerScreen(
                 ) {
                     if (isVideoStream) {
                         val player = remember(url) {
-                            ExoPlayer.Builder(context).build().apply {
-                                setMediaItem(Media3Item.fromUri(url))
-                                prepare()
-                                playWhenReady = true
+                            val transferListener = object : TransferListener {
+                                override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+                                override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+                                override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+                                    if (bytesTransferred > 0) {
+                                        ringCache.recordSegment(dataSpec.position.toInt(), ByteArray(bytesTransferred.coerceAtMost(1)))
+                                    }
+                                }
+                                override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
                             }
+                            val httpFactory = DefaultHttpDataSource.Factory().setTransferListener(transferListener)
+                            ExoPlayer.Builder(context)
+                                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                                .build()
+                                .apply {
+                                    setMediaItem(Media3Item.fromUri(url))
+                                    prepare()
+                                    playWhenReady = true
+                                }
                         }
                         LaunchedEffect(player) {
                             while (true) {
