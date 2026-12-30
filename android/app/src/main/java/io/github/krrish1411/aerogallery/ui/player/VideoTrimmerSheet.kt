@@ -1,8 +1,11 @@
 package io.github.krrish1411.aerogallery.ui.player
 
+import android.content.ContentValues
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,13 +20,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,20 +45,26 @@ import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.formatDuration
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Precision Cut Video Trim Sheet (Phase 2 Task 2.5).
- * Default: frame-exact Media3 Transformer / hardware MediaCodec H.264 cut.
- * Optional: Fast Keyframe Cut toggle + Mute Audio toggle. Saves unique timestamped copy.
+ * Precision Cut Video Trim Sheet (Phase 4 Overhaul).
+ * Live `%` progress bar via `ProgressHolder` + fixes `0:00` duration bug by
+ * reading real duration via `MediaMetadataRetriever` and waiting for `scanFile` callback.
  */
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
+@OptIn(UnstableApi::class)
 @Composable
 fun VideoTrimmerSheet(
     item: MediaItem,
@@ -67,17 +79,28 @@ fun VideoTrimmerSheet(
     var fastKeyframeMode by remember { mutableStateOf(false) }
     var muteAudio by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var trimProgress by remember { mutableIntStateOf(0) }
+    var activeTransformer by remember { mutableStateOf<Transformer?>(null) }
+
+    LaunchedEffect(exporting, activeTransformer) {
+        val transformer = activeTransformer ?: return@LaunchedEffect
+        val holder = ProgressHolder()
+        while (exporting) {
+            val state = transformer.getProgress(holder)
+            if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                trimProgress = holder.progress.coerceIn(0, 100)
+            }
+            delay(150L)
+        }
+    }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!exporting) onDismiss() },
         containerColor = colors.bgSurface,
         shape = RoundedCornerShape(topStart = AeroTokens.RadiusSheetTop, topEnd = AeroTokens.RadiusSheetTop),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("Precision Cut Trim", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
@@ -87,18 +110,11 @@ fun VideoTrimmerSheet(
                 Text("End: ${formatDuration(range.endInclusive.toLong())}", style = MaterialTheme.typography.labelLarge.tnum(), color = colors.textPrimary)
             }
 
-            RangeSlider(
-                value = range,
-                onValueChange = { range = it },
-                valueRange = 0f..maxMs,
-            )
+            RangeSlider(value = range, onValueChange = { if (!exporting) range = it }, valueRange = 0f..maxMs)
 
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(AeroTokens.RadiusCard))
-                    .background(colors.bgSurfaceAlt)
-                    .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AeroTokens.RadiusCard))
+                    .background(colors.bgSurfaceAlt).border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -107,11 +123,21 @@ fun VideoTrimmerSheet(
                         Text("Fast Keyframe Cut", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                         Text("Off = frame-exact hardware re-encode (Precision Cut).", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                     }
-                    Switch(checked = fastKeyframeMode, onCheckedChange = { fastKeyframeMode = it })
+                    Switch(checked = fastKeyframeMode, onCheckedChange = { fastKeyframeMode = it }, enabled = !exporting)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Mute Audio Track", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
-                    Switch(checked = muteAudio, onCheckedChange = { muteAudio = it })
+                    Switch(checked = muteAudio, onCheckedChange = { muteAudio = it }, enabled = !exporting)
+                }
+            }
+
+            if (exporting) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LinearProgressIndicator(
+                        progress = { (trimProgress / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(AeroTokens.RadiusPill)),
+                    )
+                    Text("Trimming... $trimProgress%", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.textSecondary)
                 }
             }
 
@@ -121,7 +147,8 @@ fun VideoTrimmerSheet(
                 enabled = !exporting,
                 onClick = {
                     exporting = true
-                    exportTrimmedVideo(
+                    trimProgress = 0
+                    activeTransformer = exportTrimmedVideo(
                         context = context,
                         sourcePath = item.path,
                         sourceUri = item.contentUri,
@@ -131,6 +158,7 @@ fun VideoTrimmerSheet(
                         fastKeyframeMode = fastKeyframeMode,
                         onDone = { msg ->
                             exporting = false
+                            activeTransformer = null
                             onResult(msg)
                             onDismiss()
                         },
@@ -140,7 +168,7 @@ fun VideoTrimmerSheet(
                 shape = RoundedCornerShape(AeroTokens.RadiusPill),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
             ) {
-                Text(if (exporting) "Trimming..." else "Save Trimmed Copy")
+                Text(if (exporting) "Trimming... $trimProgress%" else "Save Trimmed Copy")
             }
         }
     }
@@ -156,7 +184,7 @@ private fun exportTrimmedVideo(
     removeAudio: Boolean,
     fastKeyframeMode: Boolean,
     onDone: (String) -> Unit,
-) {
+): Transformer {
     val srcFile = File(sourcePath)
     val outFile = File(
         srcFile.parentFile ?: context.cacheDir,
@@ -173,9 +201,7 @@ private fun exportTrimmedVideo(
         .setClippingConfiguration(clipping)
         .build()
 
-    val edited = EditedMediaItem.Builder(mediaItem)
-        .setRemoveAudio(removeAudio)
-        .build()
+    val edited = EditedMediaItem.Builder(mediaItem).setRemoveAudio(removeAudio).build()
 
     val builder = Transformer.Builder(context)
     if (!fastKeyframeMode) {
@@ -185,13 +211,22 @@ private fun exportTrimmedVideo(
     val transformer = builder
         .addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                val realDurationMs = readVideoDurationMs(outFile.absolutePath)
                 MediaScannerConnection.scanFile(
                     context,
                     arrayOf(outFile.absolutePath),
                     arrayOf("video/mp4"),
-                    null,
-                )
-                onDone("Saved trimmed copy: ${outFile.name}")
+                ) { _, scannedUri ->
+                    if (scannedUri != null && realDurationMs > 0L) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Video.Media.DURATION, realDurationMs)
+                        }
+                        runCatching { context.contentResolver.update(scannedUri, values, null, null) }
+                    }
+                    CoroutineScope(Dispatchers.Main).launch {
+                        onDone("Saved ${formatDuration(realDurationMs)} clip: ${outFile.name}")
+                    }
+                }
             }
 
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
@@ -200,9 +235,16 @@ private fun exportTrimmedVideo(
         })
         .build()
 
-    runCatching {
-        transformer.start(edited, outFile.absolutePath)
-    }.onFailure { err ->
-        onDone("Trim failed: ${err.message ?: "unable to start"}")
-    }
+    runCatching { transformer.start(edited, outFile.absolutePath) }
+        .onFailure { err -> onDone("Trim failed: ${err.message ?: "unable to start"}") }
+
+    return transformer
 }
+
+private fun readVideoDurationMs(path: String): Long = runCatching {
+    val retriever = MediaMetadataRetriever()
+    retriever.setDataSource(path)
+    val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+    retriever.release()
+    durStr?.toLongOrNull() ?: 0L
+}.getOrDefault(0L)
