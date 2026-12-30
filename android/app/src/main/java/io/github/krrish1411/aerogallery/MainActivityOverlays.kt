@@ -153,7 +153,7 @@ fun MainActivityOverlays(
                 item = playerTarget,
                 onBack = { onPlayerTargetChange(null) },
                 onNotify = onNotify,
-                onMediaMutated = onRefreshMedia,
+                onMediaSaved = onRefreshMedia,
             )
             editorTarget != null -> PhotoEditorScreen(
                 item = editorTarget,

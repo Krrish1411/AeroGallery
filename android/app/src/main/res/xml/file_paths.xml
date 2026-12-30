@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="share_tmp" path="share_tmp/" />
+    <cache-path name="clean_share" path="clean_share/" />
     <files-path name="recycle_bin" path="recycle_bin/" />
 </paths>

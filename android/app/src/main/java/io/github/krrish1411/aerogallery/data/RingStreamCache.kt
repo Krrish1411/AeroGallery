@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -59,6 +60,11 @@ class RingStreamCache(
         }.getOrElse { err ->
             LinkProbeResult.Error(err.message ?: "Unable to reach link")
         }
+    }
+
+    fun recordTransferredBytes(bytes: Long) {
+        if (bytes <= 0L) return
+        _usedBytes.update { current -> (current + bytes).coerceAtMost(maxBytes) }
     }
 
     suspend fun recordSegment(index: Int, file: File) = withContext(Dispatchers.IO) {

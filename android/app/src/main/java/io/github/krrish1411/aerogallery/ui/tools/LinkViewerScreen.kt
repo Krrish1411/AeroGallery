@@ -217,7 +217,7 @@ fun LinkViewerScreen(
                                 override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
                                 override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
                                     if (bytesTransferred > 0) {
-                                        ringCache.recordSegment(dataSpec.position.toInt(), ByteArray(bytesTransferred.coerceAtMost(1)))
+                                        ringCache.recordTransferredBytes(bytesTransferred.toLong())
                                     }
                                 }
                                 override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
