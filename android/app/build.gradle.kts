@@ -81,6 +81,7 @@ android {
     }
 
     lint {
+        lintConfig = file("lint.xml")
         abortOnError = true
         checkReleaseBuilds = true
     }

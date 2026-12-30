@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- UniFFI auto-generated Kotlin bindings reference java.lang.ref.Cleaner (API 33) with runtime fallback -->
+    <issue id="NewApi">
+        <ignore regexp=".*/uniffi/.*" />
+    </issue>
+</lint>
