@@ -1,6 +1,7 @@
 package io.github.krrish1411.aerogallery
 
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -97,6 +98,7 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
     var activeTab by remember { mutableStateOf(AeroTab.PHOTOS) }
     var activeFolder by remember { mutableStateOf<FolderSummary?>(null) }
     var mediaItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var isInitialLoading by remember { mutableStateOf(true) }
     var viewerStartItem by remember { mutableStateOf<MediaItem?>(null) }
     var editorTarget by remember { mutableStateOf<MediaItem?>(null) }
     var playerTarget by remember { mutableStateOf<MediaItem?>(null) }
@@ -116,7 +118,10 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
     }
 
     val refreshMedia: () -> Unit = {
-        scope.launch { mediaItems = app.mediaRepository.loadAllMedia(settings.showNoMediaFolders) }
+        scope.launch {
+            mediaItems = app.mediaRepository.loadAllMedia(settings.showNoMediaFolders)
+            isInitialLoading = false
+        }
     }
 
     LaunchedEffect(Unit) { app.cacheManager.refreshUsage() }
@@ -137,6 +142,34 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
     }
 
     AeroTheme(settings.themeMode, settings.accentPreset, settings.reducedMotion) {
+        val canHandleBack = infoTarget != null ||
+            shareTargets != null ||
+            playerTarget != null ||
+            editorTarget != null ||
+            activeToolRoute != null ||
+            vaultRoute != null ||
+            viewerStartItem != null ||
+            activeFolder != null ||
+            activeTab != AeroTab.PHOTOS
+
+        BackHandler(enabled = canHandleBack) {
+            when {
+                infoTarget != null -> infoTarget = null
+                shareTargets != null -> shareTargets = null
+                playerTarget != null -> playerTarget = null
+                editorTarget != null -> editorTarget = null
+                activeToolRoute != null -> activeToolRoute = null
+                vaultRoute != null -> {
+                    activeVaultKey?.fill(0)
+                    activeVaultKey = null
+                    vaultRoute = null
+                }
+                viewerStartItem != null -> viewerStartItem = null
+                activeFolder != null -> activeFolder = null
+                activeTab != AeroTab.PHOTOS -> activeTab = AeroTab.PHOTOS
+            }
+        }
+
         Box(modifier = Modifier.fillMaxSize()) {
             when {
                 !settings.onboardingCompleted -> WelcomeScreen(remember { WelcomeViewModel(app.preferences) }, refreshMedia)
@@ -245,6 +278,7 @@ private fun AeroGalleryRoot(app: AeroGalleryApp, vaultAutoLockTick: MutableState
                     virtualAlbums = virtualAlbums,
                     activeFolder = activeFolder,
                     onActiveFolderChange = { activeFolder = it },
+                    isInitialLoading = isInitialLoading,
                     cacheUsage = cacheUsage,
                     scope = scope,
                     snackbarHostState = snackbarHostState,

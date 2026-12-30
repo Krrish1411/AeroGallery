@@ -1,5 +1,6 @@
 package io.github.krrish1411.aerogallery.ui.photos
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -61,6 +62,7 @@ fun PhotosScreen(
     gridColumns: Int,
     showJxlBadge: Boolean,
     activeFolderName: String? = null,
+    isLoading: Boolean = false,
     onClearFolder: () -> Unit = {},
     onColumnsChange: (Int) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
@@ -90,6 +92,7 @@ fun PhotosScreen(
     val grouped = remember(filtered) { filtered.groupBy { it.monthYearKey } }
     val monthLabels = remember(grouped) { grouped.keys.toList() }
     val inSelection = selectedIds.isNotEmpty()
+    BackHandler(enabled = inSelection) { selectedIds = emptySet() }
 
     Box(
         modifier = modifier
@@ -183,7 +186,9 @@ fun PhotosScreen(
 
             Spacer(Modifier.height(6.dp))
 
-            if (filtered.isEmpty()) {
+            if (isLoading && filtered.isEmpty()) {
+                PhotosShimmerGrid(columns = gridColumns)
+            } else if (filtered.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize().padding(32.dp),
                     contentAlignment = Alignment.Center,
@@ -242,7 +247,7 @@ fun PhotosScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                             )
                         }
-                        items(items = itemsInMonth, key = { it.id }) { item ->
+                        items(items = itemsInMonth, key = { it.id }, contentType = { "media_tile" }) { item ->
                             val isSelected = selectedIds.contains(item.id)
                             PhotoGridTile(
                                 item = item,

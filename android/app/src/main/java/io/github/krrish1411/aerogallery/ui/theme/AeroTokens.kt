@@ -20,12 +20,12 @@ object AeroTokens {
     val LightSuccess = Color(0xFF059669)
     val LightWarning = Color(0xFFD97706)
 
-    // True AMOLED Dark Mode
+    // True AMOLED Dark Mode (Pure OLED Pitch Black)
     val DarkBgCanvas = Color(0xFF000000)
-    val DarkBgSurface = Color(0xFF121214)
-    val DarkBgSurfaceAlt = Color(0xFF1C1C20)
-    val DarkBorderHairline = Color(0xFF242429)
-    val DarkTextPrimary = Color(0xFFF3F4F6)
+    val DarkBgSurface = Color(0xFF08080A)
+    val DarkBgSurfaceAlt = Color(0xFF111115)
+    val DarkBorderHairline = Color(0xFF1E1E24)
+    val DarkTextPrimary = Color(0xFFF9FAFB)
     val DarkTextSecondary = Color(0xFF9CA3AF)
     val DarkDanger = Color(0xFFF87171)
     val DarkSuccess = Color(0xFF34D399)
@@ -35,14 +35,14 @@ object AeroTokens {
     val ViewerCanvas = Color(0xFF000000)
 
     // Radii
-    val RadiusGridThumb = 2.dp
+    val RadiusGridThumb = 6.dp
     val RadiusControl = 12.dp
-    val RadiusCard = 16.dp
+    val RadiusCard = 20.dp
     val RadiusSheetTop = 24.dp
     val RadiusPill = 999.dp
 
     // Grid spacing
-    val GridGap = 2.dp
+    val GridGap = 3.dp
 
     // Authored Motion Curves (DESIGN.md Section 5)
     val EnterEasing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
