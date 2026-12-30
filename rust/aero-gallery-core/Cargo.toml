@@ -29,14 +29,11 @@ zeroize = { version = "1.8", features = ["derive"] }
 sha2 = "0.10"
 hex = "0.4"
 
-# Error Handling & Serialization
+# Error Handling
 thiserror = "2.0"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
 
-# Image / EXIF / Hashing (Phase 1+ wired incrementally)
+# Image / EXIF / Hashing
 kamadak-exif = "0.5"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 jxl-oxide = "0.10"
 
 [profile.release]

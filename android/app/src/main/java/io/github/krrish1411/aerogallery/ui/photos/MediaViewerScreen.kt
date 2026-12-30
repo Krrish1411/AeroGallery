@@ -202,6 +202,35 @@ fun MediaViewerScreen(
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                         DropdownMenuItem(
+                            text = { Text("Clean Share (No EXIF)") },
+                            onClick = {
+                                menuExpanded = false
+                                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    val src = java.io.File(currentItem.path)
+                                    val cleanDir = java.io.File(context.cacheDir, "clean_share").apply { mkdirs() }
+                                    val cleanOut = java.io.File(cleanDir, "clean_${src.nameWithoutExtension}.jpg")
+                                    val ok = io.github.krrish1411.aerogallery.bridge.AeroRustBridge.stripExifToFile(src, cleanOut)
+                                    launch(kotlinx.coroutines.Dispatchers.Main) {
+                                        if (ok) {
+                                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                                context,
+                                                "${context.packageName}.fileprovider",
+                                                cleanOut,
+                                            )
+                                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                                type = "image/jpeg"
+                                                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(android.content.Intent.createChooser(shareIntent, "Clean Share (No EXIF)"))
+                                        } else {
+                                            onNotify("Could not strip EXIF for this file")
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Open in External Editor") },
                             onClick = {
                                 menuExpanded = false

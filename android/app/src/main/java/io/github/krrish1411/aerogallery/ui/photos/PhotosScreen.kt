@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -77,16 +78,24 @@ fun PhotosScreen(
     val gridState = rememberLazyGridState()
 
     var activeFilter by remember { mutableStateOf(MediaFilter.ALL) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
     var zoomAccumulator by remember { mutableFloatStateOf(1f) }
 
-    val filtered = remember(media, activeFilter) {
-        when (activeFilter) {
+    val filtered = remember(media, activeFilter, searchQuery) {
+        val byFilter = when (activeFilter) {
             MediaFilter.ALL -> media
             MediaFilter.VIDEOS -> media.filter { it.isVideo }
             MediaFilter.JXL -> media.filter { it.isJxl }
             MediaFilter.SCREENSHOTS -> media.filter { it.isScreenshot }
             MediaFilter.FAVORITES -> media.filter { it.isFavorite }
+        }
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) byFilter else byFilter.filter {
+            it.displayName.lowercase().contains(q) ||
+                it.bucketName.lowercase().contains(q) ||
+                it.monthYearKey.lowercase().contains(q)
         }
     }
 
@@ -143,12 +152,25 @@ fun PhotosScreen(
                             }
                         }
                     }
-                    Text(
-                        text = "${filtered.size} items",
-                        style = MaterialTheme.typography.labelMedium.tnum(),
-                        color = colors.textSecondary,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${filtered.size} items",
+                            style = MaterialTheme.typography.labelMedium.tnum(),
+                            color = colors.textSecondary,
+                        )
+                        IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
+                            Icon(Icons.Outlined.Search, contentDescription = "Search", tint = colors.textPrimary)
+                        }
+                    }
                 }
+            }
+
+            if (searchOpen && !inSelection) {
+                PhotosSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onClose = { searchOpen = false; searchQuery = "" },
+                )
             }
 
             Row(

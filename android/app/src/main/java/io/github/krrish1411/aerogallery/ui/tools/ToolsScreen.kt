@@ -50,18 +50,17 @@ private data class ToolTile(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
-    val phaseTag: String?,
 )
 
 private val toolTiles = listOf(
-    ToolTile("bin", "Recycle Bin", "Restore deleted media", Icons.Outlined.DeleteOutline, null),
-    ToolTile("link", "Link Viewer", "Zero-trace stream", Icons.Outlined.Link, null),
-    ToolTile("studio", "Pro Editor", "GPU shader & LUTs", Icons.Outlined.AutoAwesome, null),
-    ToolTile("heavy", "Heavy Media", "Find largest files", Icons.Outlined.Storage, null),
-    ToolTile("duplicates", "Duplicate Finder", "SHA-256 & dHash", Icons.Outlined.FilterNone, null),
-    ToolTile("swipe", "Smart Swipe", "Isolated cleanup", Icons.Outlined.CleaningServices, null),
-    ToolTile("jxl", "WebP Optimizer", "Lossless / HQ WebP", Icons.Outlined.Compress, null),
-    ToolTile("date", "EXIF Date Fix", "Repair timestamps", Icons.Outlined.EditCalendar, null),
+    ToolTile("bin", "Recycle Bin", "Restore deleted media", Icons.Outlined.DeleteOutline),
+    ToolTile("link", "Link Viewer", "Zero-trace stream", Icons.Outlined.Link),
+    ToolTile("studio", "Pro Editor", "GPU shader & LUTs", Icons.Outlined.AutoAwesome),
+    ToolTile("heavy", "Heavy Media", "Find largest files", Icons.Outlined.Storage),
+    ToolTile("duplicates", "Duplicate Finder", "SHA-256 & dHash", Icons.Outlined.FilterNone),
+    ToolTile("swipe", "Smart Swipe", "Isolated cleanup", Icons.Outlined.CleaningServices),
+    ToolTile("jxl", "WebP Optimizer", "Lossless / HQ WebP", Icons.Outlined.Compress),
+    ToolTile("date", "EXIF Date Fix", "Repair timestamps", Icons.Outlined.EditCalendar),
 )
 
 @Composable
@@ -181,7 +180,7 @@ fun ToolsScreen(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = tile.phaseTag ?: tile.subtitle,
+                    text = tile.subtitle,
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
                     maxLines = 1,

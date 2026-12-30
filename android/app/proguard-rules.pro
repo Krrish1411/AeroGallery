@@ -10,12 +10,8 @@
 # Biometrics (Phase 3 ready)
 -keep class androidx.biometric.** { *; }
 
-# Media3 / ExoPlayer (Phase 2 ready)
+# Media3 / ExoPlayer
 -keep class androidx.media3.** { *; }
-
-# SQLCipher (Phase 3 ready)
--keep class net.zetetic.** { *; }
--keep class net.sqlcipher.** { *; }
 
 # Room database generated classes
 -keep class * extends androidx.room.RoomDatabase
