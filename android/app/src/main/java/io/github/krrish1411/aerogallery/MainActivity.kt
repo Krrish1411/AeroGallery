@@ -28,6 +28,7 @@ import androidx.lifecycle.lifecycleScope
 import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.MediaStoreObserver
+import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
 import io.github.krrish1411.aerogallery.platform.BiometricStrongHelper
 import io.github.krrish1411.aerogallery.platform.VaultLockGuard
 import io.github.krrish1411.aerogallery.ui.components.AeroTab
@@ -93,6 +94,7 @@ private fun AeroGalleryRoot(
 
     var activeTab by remember { mutableStateOf(AeroTab.PHOTOS) }
     var activeFolder by remember { mutableStateOf<FolderSummary?>(null) }
+    var activeVirtualAlbum by remember { mutableStateOf<VirtualAlbumEntity?>(null) }
     var mediaItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var isInitialLoading by remember { mutableStateOf(true) }
     var viewerStartItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -150,9 +152,21 @@ private fun AeroGalleryRoot(
             FolderSummary(bucketId, first.bucketName, File(first.path).parent.orEmpty(), items.size, first.contentUri)
         }.sortedByDescending { it.itemCount }
     }
-    val visiblePhotos = remember(mediaItems, activeFolder) {
+    val activeAlbumMediaIds by (activeVirtualAlbum?.let { album ->
+        app.database.dao().observeAlbumMediaIds(album.id)
+    } ?: kotlinx.coroutines.flow.flowOf(emptyList())).collectAsState(initial = emptyList())
+
+    val visiblePhotos = remember(mediaItems, activeFolder, activeVirtualAlbum, activeAlbumMediaIds) {
+        val album = activeVirtualAlbum
         val folder = activeFolder
-        if (folder == null) mediaItems else mediaItems.filter { it.bucketId == folder.bucketId }
+        when {
+            album != null -> {
+                val idSet = activeAlbumMediaIds.toSet()
+                mediaItems.filter { it.id in idSet }
+            }
+            folder != null -> mediaItems.filter { it.bucketId == folder.bucketId }
+            else -> mediaItems
+        }
     }
 
     AeroTheme(settings.themeMode, settings.accentPreset, settings.reducedMotion) {
@@ -164,6 +178,7 @@ private fun AeroGalleryRoot(
             viewerStartItem != null ||
             activeToolRoute != null ||
             vaultRoute != null ||
+            activeVirtualAlbum != null ||
             activeFolder != null ||
             activeTab != AeroTab.PHOTOS
 
@@ -181,6 +196,7 @@ private fun AeroGalleryRoot(
                     activeVaultKey = null
                     vaultRoute = null
                 }
+                activeVirtualAlbum != null -> activeVirtualAlbum = null
                 activeFolder != null -> activeFolder = null
                 activeTab != AeroTab.PHOTOS -> activeTab = AeroTab.PHOTOS
             }
@@ -201,6 +217,9 @@ private fun AeroGalleryRoot(
                     virtualAlbums = virtualAlbums,
                     activeFolder = activeFolder,
                     onActiveFolderChange = { activeFolder = it },
+                    activeVirtualAlbum = activeVirtualAlbum,
+                    onActiveVirtualAlbumChange = { activeVirtualAlbum = it },
+                    allMedia = mediaItems,
                     isInitialLoading = isInitialLoading,
                     cacheUsage = cacheUsage,
                     scope = scope,

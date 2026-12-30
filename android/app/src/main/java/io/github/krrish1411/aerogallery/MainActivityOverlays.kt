@@ -1,5 +1,9 @@
 package io.github.krrish1411.aerogallery
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,6 +72,34 @@ fun MainActivityOverlays(
         hasToolOverlay
 
     if (!hasAnyOverlay) return
+
+    val trashLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            onViewerItemChange(null)
+            onRefreshMedia()
+            onNotify("Moved to system Trash")
+        }
+    }
+
+    val trashSingleItem: (MediaItem) -> Unit = { item ->
+        scope.launch {
+            val moved = app.mediaRepository.moveToRecycleBin(item)
+            if (moved) {
+                onViewerItemChange(null)
+                onRefreshMedia()
+                onNotify("Moved to Recycle Bin")
+            } else {
+                val sender = app.mediaRepository.createTrashRequest(listOf(item))
+                if (sender != null) {
+                    trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                } else {
+                    onNotify("Could not move item to Recycle Bin")
+                }
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -154,14 +186,7 @@ fun MainActivityOverlays(
                         }
                     },
                     onNotify = onNotify,
-                    onDelete = { item ->
-                        scope.launch {
-                            val moved = app.mediaRepository.moveToRecycleBin(item)
-                            onViewerItemChange(null)
-                            onRefreshMedia()
-                            onNotify(if (moved) "Moved to Recycle Bin" else "Could not move item to Recycle Bin")
-                        }
-                    },
+                    onDelete = trashSingleItem,
                 )
             }
             activeToolRoute == "link" -> LinkViewerScreen({ onToolRouteChange(null) }, onNotify)
@@ -169,13 +194,7 @@ fun MainActivityOverlays(
                 media = mediaItems,
                 onBack = { onToolRouteChange(null) },
                 onPreviewItem = { item -> if (item.isVideo) onPlayerTargetChange(item) else onViewerItemChange(item) },
-                onTrashItem = { item ->
-                    scope.launch {
-                        app.mediaRepository.moveToRecycleBin(item)
-                        onRefreshMedia()
-                        onNotify("Moved to Recycle Bin")
-                    }
-                },
+                onTrashItem = trashSingleItem,
             )
             activeToolRoute == "duplicates" -> DuplicatesScreen(
                 media = mediaItems,
@@ -183,9 +202,14 @@ fun MainActivityOverlays(
                 onPreviewItem = { item -> if (item.isVideo) onPlayerTargetChange(item) else onViewerItemChange(item) },
                 onTrashExtras = { extras ->
                     scope.launch {
-                        extras.forEach { app.mediaRepository.moveToRecycleBin(it) }
-                        onRefreshMedia()
-                        onNotify("Trashed ${extras.size} duplicate(s)")
+                        val sender = app.mediaRepository.createTrashRequest(extras)
+                        if (sender != null) {
+                            trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                        } else {
+                            extras.forEach { app.mediaRepository.moveToRecycleBin(it) }
+                            onRefreshMedia()
+                            onNotify("Trashed ${extras.size} duplicate(s)")
+                        }
                     }
                 },
             )

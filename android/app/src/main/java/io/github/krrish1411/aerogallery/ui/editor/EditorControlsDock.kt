@@ -293,6 +293,7 @@ private fun DetentSlider(
     onChange: (Float) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    var dragStarted by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = Aero.colors.textSecondary)
@@ -308,13 +309,17 @@ private fun DetentSlider(
         Slider(
             value = value,
             onValueChange = { raw ->
+                if (!dragStarted) {
+                    dragStarted = true
+                    onCommit()
+                }
                 val snapped = if (abs(raw - detent) < 0.04f) {
                     if (abs(value - detent) >= 0.04f) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     detent
                 } else raw
                 onChange(snapped)
             },
-            onValueChangeFinished = onCommit,
+            onValueChangeFinished = { dragStarted = false },
             valueRange = range,
         )
     }

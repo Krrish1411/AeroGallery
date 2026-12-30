@@ -187,17 +187,26 @@ object AeroRustBridge {
      * preserves PNG format, and decodes `.jxl` via Rust `jxl-oxide`.
      */
     fun stripExifToFile(source: File, destination: File): Boolean {
+        if (!source.exists() || source.length() > 32L * 1024L * 1024L) return false
         return try {
             destination.parentFile?.mkdirs()
             val ext = source.extension.lowercase()
             when {
                 ext in setOf("jpg", "jpeg") && nativeLoaded && source.length() <= MAX_IN_MEMORY_STRIP_BYTES -> {
-                    val stripped = stripJpegMetadata(source.readBytes())
+                    val rawBytes = source.readBytes()
+                    val stripped = stripJpegMetadata(rawBytes)
                     destination.writeBytes(stripped)
+                    rawBytes.fill(0)
+                    stripped.fill(0)
                 }
 
                 ext == "jxl" && source.length() <= MAX_IN_MEMORY_STRIP_BYTES -> {
-                    val bitmap = decodeJxlPlaceholderOrNative(source.readBytes(), 4096) ?: return false
+                    val rawBytes = source.readBytes()
+                    val bitmap = decodeJxlPlaceholderOrNative(rawBytes, 4096) ?: run {
+                        rawBytes.fill(0)
+                        return false
+                    }
+                    rawBytes.fill(0)
                     destination.outputStream().use { out ->
                         bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
                     }

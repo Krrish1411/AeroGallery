@@ -1,19 +1,18 @@
 package io.github.krrish1411.aerogallery.ui.vault
 
 import android.graphics.Bitmap
+import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,7 +20,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,17 +39,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem as Media3Item
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.ui.PlayerView
 import io.github.krrish1411.aerogallery.data.VaultEntry
 import io.github.krrish1411.aerogallery.data.VaultRepository
 import io.github.krrish1411.aerogallery.data.formatBytes
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 
 /**
- * Full-screen Vault item viewer with Export to Gallery (ScopedMediaWriter),
- * secure single-item Delete, and Info dialog. Plaintext stays strictly in RAM.
+ * Full-screen Vault item viewer with RAM-only image preview, zero-disk-plaintext
+ * streaming ExoPlayer video playback via [VaultChunkDataSource], Export, and Delete.
  */
+@OptIn(UnstableApi::class)
 @Composable
 fun VaultViewerOverlay(
     entry: VaultEntry,
@@ -61,6 +68,7 @@ fun VaultViewerOverlay(
     onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
     var preview by remember(entry.uuid) { mutableStateOf<Bitmap?>(null) }
     var showInfo by remember { mutableStateOf(false) }
 
@@ -78,19 +86,34 @@ fun VaultViewerOverlay(
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val bmp = preview
             when {
+                entry.isVideo -> {
+                    val encDirPath = remember(entry.uuid) { vaultRepository.getEntryBlobDirPath(entry.uuid) }
+                    val player = remember(entry.uuid) {
+                        val factory = DataSource.Factory {
+                            VaultChunkDataSource(encDirPath, entry, masterKey)
+                        }
+                        val source = ProgressiveMediaSource.Factory(factory)
+                            .createMediaSource(Media3Item.fromUri(Uri.parse("vault://${entry.uuid}")))
+                        ExoPlayer.Builder(context).build().apply {
+                            setMediaSource(source)
+                            prepare()
+                            playWhenReady = true
+                        }
+                    }
+                    DisposableEffect(player) {
+                        onDispose { player.release() }
+                    }
+                    AndroidView(
+                        factory = { ctx -> PlayerView(ctx).apply { this.player = player } },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 bmp != null -> Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = entry.displayName,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
-                entry.isVideo -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Outlined.Videocam, contentDescription = null, tint = Color.White, modifier = Modifier.size(56.dp))
-                    Spacer(Modifier.height(10.dp))
-                    Text("Encrypted Video (${formatBytes(entry.sizeBytes)})", color = Color.White)
-                    Spacer(Modifier.height(6.dp))
-                    Text("Tap Export to decrypt cleanly to Movies/AeroGallery", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium)
-                }
                 else -> Text("Decrypting in RAM...", color = Color.White.copy(alpha = 0.7f))
             }
         }

@@ -50,6 +50,8 @@ class VaultRepository(private val context: Context) {
 
     fun isConfigured(): Boolean = headerFile.exists()
 
+    fun getEntryBlobDirPath(uuid: String): String = File(blobsDir, uuid).absolutePath
+
     suspend fun createVault(
         pin: String,
         recoveryKey: String,

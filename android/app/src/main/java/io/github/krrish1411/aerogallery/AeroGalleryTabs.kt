@@ -21,7 +21,7 @@ import io.github.krrish1411.aerogallery.data.AppStatusPayload
 import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
-import io.github.krrish1411.aerogallery.data.VirtualAlbumItemCrossRef
+import io.github.krrish1411.aerogallery.data.VirtualAlbumItemEntity
 import io.github.krrish1411.aerogallery.data.people.PeopleIndexWorker
 import io.github.krrish1411.aerogallery.data.people.PersonCluster
 import io.github.krrish1411.aerogallery.ui.albums.AlbumsScreen
@@ -29,6 +29,7 @@ import io.github.krrish1411.aerogallery.ui.albums.PersonDetailScreen
 import io.github.krrish1411.aerogallery.ui.components.AeroBottomBar
 import io.github.krrish1411.aerogallery.ui.components.AeroTab
 import io.github.krrish1411.aerogallery.ui.components.UpdateNoticeModal
+import io.github.krrish1411.aerogallery.ui.editor.EditorPhotoPickerSheet
 import io.github.krrish1411.aerogallery.ui.photos.PhotosScreen
 import io.github.krrish1411.aerogallery.ui.settings.SettingsScreen
 import io.github.krrish1411.aerogallery.ui.tools.ToolsScreen
@@ -46,6 +47,9 @@ fun AeroGalleryTabsScaffold(
     virtualAlbums: List<VirtualAlbumEntity>,
     activeFolder: FolderSummary?,
     onActiveFolderChange: (FolderSummary?) -> Unit,
+    activeVirtualAlbum: VirtualAlbumEntity? = null,
+    onActiveVirtualAlbumChange: (VirtualAlbumEntity?) -> Unit = {},
+    allMedia: List<MediaItem> = visiblePhotos,
     isInitialLoading: Boolean = false,
     cacheUsage: Long,
     scope: CoroutineScope,
@@ -62,10 +66,12 @@ fun AeroGalleryTabsScaffold(
     val context = LocalContext.current
     val peopleInstalled by app.peopleAddonManager.installed.collectAsState()
     val peopleSizeBytes by app.peopleAddonManager.sizeBytes.collectAsState()
+    val hiddenFolderIds by app.database.dao().observeHiddenFolderIds().collectAsState(initial = emptyList())
     var peopleBusy by remember { mutableStateOf(false) }
     var peopleClusters by remember { mutableStateOf<List<PersonCluster>>(emptyList()) }
     var selectedPerson by remember { mutableStateOf<PersonCluster?>(null) }
     var updateModalPayload by remember { mutableStateOf<AppStatusPayload?>(null) }
+    var albumIdForAddPicker by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(activeTab) {
         if (activeTab == AeroTab.SETTINGS || activeTab == AeroTab.TOOLS) {
@@ -103,9 +109,12 @@ fun AeroGalleryTabsScaffold(
                     media = visiblePhotos,
                     gridColumns = settings.gridColumns,
                     showJxlBadge = settings.showJxlBadge,
-                    activeFolderName = activeFolder?.name,
+                    activeFolderName = activeVirtualAlbum?.name ?: activeFolder?.name,
                     isLoading = isInitialLoading,
-                    onClearFolder = { onActiveFolderChange(null) },
+                    onClearFolder = {
+                        onActiveFolderChange(null)
+                        onActiveVirtualAlbumChange(null)
+                    },
                     onColumnsChange = { cols -> scope.launch { app.preferences.setGridColumns(cols) } },
                     onOpenMedia = onOpenMedia,
                     onShareSelected = onShareSelected,
@@ -127,7 +136,11 @@ fun AeroGalleryTabsScaffold(
                     onCreateVirtualAlbum = { name -> scope.launch { app.mediaRepository.createVirtualAlbum(name) } },
                     onDeleteVirtualAlbum = { id -> scope.launch { app.mediaRepository.deleteVirtualAlbum(id) } },
                     onVaultPlaceholderClick = onOpenVault,
-                    onFolderClick = { folder -> onActiveFolderChange(folder); onTabChange(AeroTab.PHOTOS) },
+                    onFolderClick = { folder ->
+                        onActiveVirtualAlbumChange(null)
+                        onActiveFolderChange(folder)
+                        onTabChange(AeroTab.PHOTOS)
+                    },
                     onHideFolder = { folder ->
                         scope.launch {
                             app.mediaRepository.toggleHideFolder(folder.bucketId, folder.path, true)
@@ -136,16 +149,17 @@ fun AeroGalleryTabsScaffold(
                         }
                     },
                     onOpenVirtualAlbum = { album ->
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Opened ${album.name}")
-                            onTabChange(AeroTab.PHOTOS)
-                        }
+                        onActiveFolderChange(null)
+                        onActiveVirtualAlbumChange(album)
+                        onTabChange(AeroTab.PHOTOS)
                     },
-                    onAddSampleToAlbum = { albumId ->
+                    onAddSampleToAlbum = { albumId -> albumIdForAddPicker = albumId },
+                    hiddenCount = hiddenFolderIds.size,
+                    onUnhideAllFolders = {
                         scope.launch {
-                            val first = visiblePhotos.firstOrNull() ?: return@launch
-                            app.database.dao().addItemToAlbum(VirtualAlbumItemCrossRef(albumId = albumId, mediaId = first.id))
-                            snackbarHostState.showSnackbar("Added ${first.displayName} to album")
+                            hiddenFolderIds.forEach { app.mediaRepository.toggleHideFolder(it, "", false) }
+                            refreshMedia()
+                            snackbarHostState.showSnackbar("All hidden folders restored")
                         }
                     },
                     peopleInstalled = peopleInstalled,
@@ -229,6 +243,20 @@ fun AeroGalleryTabsScaffold(
                 )
             }
         }
+    }
+
+    albumIdForAddPicker?.let { targetAlbumId ->
+        EditorPhotoPickerSheet(
+            media = allMedia,
+            onPick = { chosen ->
+                albumIdForAddPicker = null
+                scope.launch {
+                    app.database.dao().addItemToAlbum(VirtualAlbumItemEntity(albumId = targetAlbumId, mediaId = chosen.id))
+                    snackbarHostState.showSnackbar("Added ${chosen.displayName} to album")
+                }
+            },
+            onDismiss = { albumIdForAddPicker = null },
+        )
     }
 
     updateModalPayload?.let { payload ->

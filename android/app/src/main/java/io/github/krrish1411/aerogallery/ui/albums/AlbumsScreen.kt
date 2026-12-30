@@ -67,6 +67,8 @@ fun AlbumsScreen(
     onHideFolder: (FolderSummary) -> Unit = {},
     onOpenVirtualAlbum: (VirtualAlbumEntity) -> Unit = {},
     onAddSampleToAlbum: (Long) -> Unit = {},
+    hiddenCount: Int = 0,
+    onUnhideAllFolders: () -> Unit = {},
     peopleInstalled: Boolean = false,
     people: List<PersonCluster> = emptyList(),
     onPersonClick: (PersonCluster) -> Unit = {},
@@ -96,6 +98,11 @@ fun AlbumsScreen(
                 color = colors.textPrimary,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectedTab == 0 && hiddenCount > 0) {
+                    TextButton(onClick = onUnhideAllFolders) {
+                        Text("Show Hidden ($hiddenCount)", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
                 if (selectedTab == 1) {
                     IconButton(onClick = { showCreateDialog = true }) {
                         Icon(Icons.Outlined.Add, contentDescription = "New Album", tint = colors.textPrimary)
