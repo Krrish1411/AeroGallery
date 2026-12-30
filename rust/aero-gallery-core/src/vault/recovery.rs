@@ -1,17 +1,20 @@
-//! Generates 256-bit cryptographically secure Offline Recovery Keys
-//! formatted as `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX` (Crockford Base32, no 0/O/1/I).
+//! Generates 260-bit (>= 256-bit) cryptographically secure Offline Recovery Keys
+//! formatted as 13 groups of 4 Crockford Base32 chars (no 0/O/1/I).
 
 use rand_core::{OsRng, RngCore};
 
 const ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const KEY_CHARS: usize = 52;
+const GROUP_SIZE: usize = 4;
 
 #[uniffi::export]
 pub fn generate_recovery_key() -> String {
-    let mut raw = [0u8; 24];
+    let mut raw = [0u8; KEY_CHARS];
     OsRng.fill_bytes(&mut raw);
-    let mut out = String::with_capacity(29);
+    let separators = (KEY_CHARS / GROUP_SIZE) - 1;
+    let mut out = String::with_capacity(KEY_CHARS + separators);
     for (idx, byte) in raw.iter().enumerate() {
-        if idx > 0 && idx % 4 == 0 {
+        if idx > 0 && idx % GROUP_SIZE == 0 {
             out.push('-');
         }
         let ch = ALPHABET[(*byte as usize) % ALPHABET.len()] as char;
@@ -35,10 +38,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generates_six_grouped_blocks() {
+    fn generates_thirteen_grouped_blocks_with_260_bit_entropy() {
         let key = generate_recovery_key();
-        assert_eq!(key.len(), 29);
-        assert_eq!(key.split('-').count(), 6);
+        let groups: Vec<&str> = key.split('-').collect();
+        assert_eq!(groups.len(), 13);
+        assert!(groups.iter().all(|g| g.len() == 4));
+        assert_eq!(normalize_recovery_key(key.clone()).len(), 52);
         assert!(!key.contains('0'));
         assert!(!key.contains('O'));
         assert!(!key.contains('1'));

@@ -78,11 +78,12 @@ fun MainActivityOverlays(
         when {
             vaultRoute == "setup" -> VaultSetupScreen(
                 onBack = { onVaultRouteChange(null) },
-                onSetupComplete = { pin, recoveryKey, decoyPin ->
+                onSetupComplete = { pin, recoveryKey, decoyPin, onMasterKeyReady ->
                     scope.launch {
                         val mk = app.vaultRepository.createVault(pin, recoveryKey, decoyPin)
                         onVaultKeyChange(mk)
                         onVaultRouteChange("open_real")
+                        onMasterKeyReady?.invoke(mk)
                         onNotify("Encrypted Vault created")
                     }
                 },
@@ -94,6 +95,7 @@ fun MainActivityOverlays(
                     onVaultRouteChange(if (isDecoy) "open_decoy" else "open_real")
                 },
                 onSubmitSecret = { secret -> app.vaultRepository.unlockWithSecret(secret) },
+                expectedPinLength = app.vaultRepository.configuredPinLength(),
             )
             (vaultRoute == "open_real" || vaultRoute == "open_decoy") && activeVaultKey != null -> VaultMediaScreen(
                 vaultRepository = app.vaultRepository,

@@ -1,7 +1,12 @@
 //! 12-chunk sliding-window RAM ring buffer (`n..n+11`) with O(1) seek
 //! and mandatory `zeroize` overwrite on every evicted slot and on drop.
 
+use std::fs;
+use std::path::Path;
+use std::sync::Mutex;
 use zeroize::Zeroize;
+
+use crate::vault::crypto::{decrypt_chunk, VaultCryptoError, KEY_LEN, NONCE_LEN};
 
 pub const RING_WINDOW_SLOTS: usize = 12;
 
@@ -144,6 +149,96 @@ impl VaultRingBuffer {
 impl Drop for VaultRingBuffer {
     fn drop(&mut self) {
         self.zeroize_all();
+    }
+}
+
+/// Exported single-chunk decryptor so Kotlin never loads whole encrypted files into RAM.
+#[uniffi::export]
+pub fn decrypt_vault_chunk_at(
+    dir_path: String,
+    master_key: Vec<u8>,
+    base_nonce: Vec<u8>,
+    file_uuid: String,
+    chunk_index: u64,
+) -> Result<Vec<u8>, VaultCryptoError> {
+    let key: [u8; KEY_LEN] = master_key
+        .try_into()
+        .map_err(|_| VaultCryptoError::InvalidParams)?;
+    let nonce: [u8; NONCE_LEN] = base_nonce
+        .try_into()
+        .map_err(|_| VaultCryptoError::InvalidParams)?;
+    let chunk_path = Path::new(&dir_path).join(format!("c_{chunk_index}.bin"));
+    let ciphertext = fs::read(chunk_path).map_err(|_| VaultCryptoError::AuthFailed)?;
+    decrypt_chunk(&key, &nonce, file_uuid.as_bytes(), chunk_index, &ciphertext)
+}
+
+/// Thread-safe UniFFI sliding-window streaming reader backed by `VaultRingBuffer`.
+#[derive(uniffi::Object)]
+pub struct VaultStreamReader {
+    dir_path: String,
+    file_uuid: String,
+    key: [u8; KEY_LEN],
+    base_nonce: [u8; NONCE_LEN],
+    inner: Mutex<VaultRingBuffer>,
+}
+
+#[uniffi::export]
+impl VaultStreamReader {
+    #[uniffi::constructor]
+    pub fn new(
+        dir_path: String,
+        file_uuid: String,
+        master_key: Vec<u8>,
+        base_nonce: Vec<u8>,
+        chunk_size: u32,
+        total_size: u64,
+    ) -> Result<Self, VaultCryptoError> {
+        let key: [u8; KEY_LEN] = master_key
+            .try_into()
+            .map_err(|_| VaultCryptoError::InvalidParams)?;
+        let nonce: [u8; NONCE_LEN] = base_nonce
+            .try_into()
+            .map_err(|_| VaultCryptoError::InvalidParams)?;
+        Ok(Self {
+            dir_path,
+            file_uuid,
+            key,
+            base_nonce: nonce,
+            inner: Mutex::new(VaultRingBuffer::new(chunk_size as usize, total_size)),
+        })
+    }
+
+    pub fn read_slice(&self, offset: u64, len: u32) -> Vec<u8> {
+        let Ok(mut ring) = self.inner.lock() else {
+            return Vec::new();
+        };
+        let dir = &self.dir_path;
+        let uuid = self.file_uuid.as_bytes();
+        let key = &self.key;
+        let nonce = &self.base_nonce;
+        ring.read_at(offset, len as usize, |chunk_idx| {
+            let path = Path::new(dir).join(format!("c_{chunk_idx}.bin"));
+            let ct = fs::read(path).ok()?;
+            decrypt_chunk(key, nonce, uuid, chunk_idx, &ct).ok()
+        })
+    }
+
+    pub fn seek_to(&self, offset: u64) -> u64 {
+        self.inner.lock().map(|mut r| r.seek(offset)).unwrap_or(0)
+    }
+
+    pub fn zeroize_buffer(&self) {
+        if let Ok(mut ring) = self.inner.lock() {
+            ring.zeroize_all();
+        }
+    }
+}
+
+impl Drop for VaultStreamReader {
+    fn drop(&mut self) {
+        self.key.zeroize();
+        self.base_nonce.zeroize();
+        self.zeroize_buffer();
     }
 }
 

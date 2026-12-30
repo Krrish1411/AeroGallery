@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +80,7 @@ fun VaultMediaScreen(
 
     val ramThumbCache = remember { LruCache<String, Bitmap>(24) }
     var entries by remember { mutableStateOf<List<VaultEntry>>(emptyList()) }
+    var selectedEntry by remember { mutableStateOf<VaultEntry?>(null) }
 
     DisposableEffect(Unit) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -90,7 +92,7 @@ fun VaultMediaScreen(
     }
 
     LaunchedEffect(isDecoySession) {
-        entries = vaultRepository.listEntries(isDecoySession)
+        entries = vaultRepository.listEntries(masterKey, isDecoySession)
     }
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -100,7 +102,7 @@ fun VaultMediaScreen(
                 val name = uri.lastPathSegment?.substringAfterLast('/') ?: "vault_item"
                 val added = vaultRepository.importMediaToVault(uri, name, masterKey, isDecoySession)
                 if (added != null) {
-                    entries = vaultRepository.listEntries(isDecoySession)
+                    entries = vaultRepository.listEntries(masterKey, isDecoySession)
                     onNotify("Encrypted & added to Vault")
                 } else {
                     onNotify("Could not import item")
@@ -172,7 +174,7 @@ fun VaultMediaScreen(
                     var thumb by remember(entry.uuid) { mutableStateOf(ramThumbCache.get(entry.uuid)) }
                     LaunchedEffect(entry.uuid) {
                         if (thumb == null) {
-                            val bmp = vaultRepository.decryptThumbnailToRam(entry, masterKey, isDecoySession)
+                            val bmp = vaultRepository.decryptThumbnailToRam(entry, masterKey)
                             if (bmp != null) {
                                 ramThumbCache.put(entry.uuid, bmp)
                                 thumb = bmp
@@ -180,7 +182,11 @@ fun VaultMediaScreen(
                         }
                     }
                     Box(
-                        modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(AeroTokens.RadiusGridThumb)).background(colors.bgSurfaceAlt),
+                        modifier = Modifier
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(AeroTokens.RadiusGridThumb))
+                            .background(colors.bgSurfaceAlt)
+                            .clickable { selectedEntry = entry },
                         contentAlignment = Alignment.Center,
                     ) {
                         val bmp = thumb
@@ -195,5 +201,33 @@ fun VaultMediaScreen(
         Box(modifier = Modifier.padding(16.dp)) {
             HoldToConfirmButton(label = "Hold to Wipe Vault", icon = Icons.Outlined.DeleteForever, onConfirmed = onWipeVault)
         }
+    }
+
+    selectedEntry?.let { entry ->
+        VaultViewerOverlay(
+            entry = entry,
+            vaultRepository = vaultRepository,
+            masterKey = masterKey,
+            onClose = { selectedEntry = null },
+            onExport = {
+                scope.launch {
+                    val ok = vaultRepository.exportEntryToGallery(entry, masterKey)
+                    onNotify(if (ok) "Exported ${entry.displayName} to gallery" else "Export failed")
+                }
+            },
+            onDelete = {
+                scope.launch {
+                    val ok = vaultRepository.deleteEntry(entry, masterKey, isDecoySession)
+                    if (ok) {
+                        ramThumbCache.remove(entry.uuid)
+                        selectedEntry = null
+                        entries = vaultRepository.listEntries(masterKey, isDecoySession)
+                        onNotify("Item securely deleted from Vault")
+                    } else {
+                        onNotify("Could not delete item")
+                    }
+                }
+            },
+        )
     }
 }

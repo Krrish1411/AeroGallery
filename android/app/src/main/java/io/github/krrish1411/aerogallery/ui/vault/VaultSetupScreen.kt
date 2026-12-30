@@ -21,12 +21,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,23 +45,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import io.github.krrish1411.aerogallery.bridge.VaultCryptoBridge
+import io.github.krrish1411.aerogallery.platform.BiometricStrongHelper
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
-import java.security.SecureRandom
 
 /**
- * First-time Encrypted Vault Setup (Phase 3 Task 3.4).
- * Masks all PIN entries, offers optional Decoy PIN, displays Crockford Base32
- * Offline Recovery Key once, and forces `FLAG_SECURE`.
+ * First-time Encrypted Vault Setup (Vault 2.0).
+ * Generates 260-bit recovery key via Rust Core, masks all PIN entries,
+ * offers optional Decoy PIN, and lets user enroll Fingerprint unlock (`bio.wrap`).
  */
 @Composable
 fun VaultSetupScreen(
     onBack: () -> Unit,
-    onSetupComplete: (pin: String, recoveryKey: String, decoyPin: String?) -> Unit,
+    onSetupComplete: (pin: String, recoveryKey: String, decoyPin: String?, onMasterKeyReady: ((ByteArray) -> Unit)?) -> Unit,
 ) {
     val colors = Aero.colors
-    val activity = LocalContext.current as? Activity
+    val context = LocalContext.current
+    val activity = context as? Activity
 
     DisposableEffect(Unit) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -70,8 +75,13 @@ fun VaultSetupScreen(
     var confirmPin by remember { mutableStateOf("") }
     var decoyPin by remember { mutableStateOf("") }
     var savedKeyConfirmed by remember { mutableStateOf(false) }
-    val recoveryKey = remember { generateLocalRecoveryKey() }
+    var pendingBioPrompt by remember { mutableStateOf(false) }
+    var bioStatus by remember { mutableStateOf<String?>(null) }
 
+    val recoveryKey = remember {
+        runCatching { VaultCryptoBridge.generateVaultRecoveryKey() }.getOrDefault("")
+    }
+    val nativeReady = recoveryKey.isNotEmpty()
     val pinValid = pin.length >= 4 && pin == confirmPin
     val decoyValid = decoyPin.isEmpty() || (decoyPin.length >= 4 && decoyPin != pin)
 
@@ -103,6 +113,13 @@ fun VaultSetupScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary,
             )
+            if (!nativeReady) {
+                Text(
+                    text = "Native Rust crypto library unavailable in this build. Vault setup is disabled to prevent insecure storage.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.danger,
+                )
+            }
             OutlinedTextField(
                 value = pin,
                 onValueChange = { if (it.length <= 12 && it.all(Char::isDigit)) pin = it },
@@ -139,11 +156,11 @@ fun VaultSetupScreen(
                     .border(1.dp, colors.warning.copy(alpha = 0.5f), RoundedCornerShape(AeroTokens.RadiusCard))
                     .padding(14.dp),
             ) {
-                Text("Offline Recovery Key (Shown Once)", style = MaterialTheme.typography.labelLarge, color = colors.warning)
+                Text("260-bit Offline Recovery Key (Shown Once)", style = MaterialTheme.typography.labelLarge, color = colors.warning)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = recoveryKey,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold).tnum(),
+                    text = recoveryKey.ifBlank { "Unavailable" },
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold).tnum(),
                     color = colors.textPrimary,
                 )
                 Spacer(Modifier.height(6.dp))
@@ -153,9 +170,42 @@ fun VaultSetupScreen(
                 }
             }
 
+            if (BiometricStrongHelper.canAuthenticateStrong(context)) {
+                OutlinedButton(
+                    onClick = { pendingBioPrompt = !pendingBioPrompt; bioStatus = if (pendingBioPrompt) "Fingerprint unlock will be enrolled after creation" else null },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                ) {
+                    Icon(Icons.Outlined.Fingerprint, contentDescription = null)
+                    Spacer(Modifier.height(0.dp))
+                    Text(if (pendingBioPrompt) "  Fingerprint Unlock Enabled" else "  Enable Fingerprint Unlock")
+                }
+                bioStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.success) }
+            }
+
             Button(
-                enabled = pinValid && decoyValid && savedKeyConfirmed,
-                onClick = { onSetupComplete(pin, recoveryKey, decoyPin.ifBlank { null }) },
+                enabled = nativeReady && pinValid && decoyValid && savedKeyConfirmed,
+                onClick = {
+                    val enrollCallback: ((ByteArray) -> Unit)? = if (pendingBioPrompt && activity is FragmentActivity) {
+                        { masterKey ->
+                            val encryptCipher = BiometricStrongHelper.getEncryptCipher(context)
+                            if (encryptCipher != null) {
+                                BiometricStrongHelper.authenticate(
+                                    activity = activity,
+                                    cipher = encryptCipher,
+                                    title = "Enable Fingerprint Unlock",
+                                    subtitle = "Bind Vault key to your hardware keystore",
+                                    onSuccess = { unlockedCipher ->
+                                        BiometricStrongHelper.saveBiometricWrappedKey(context, unlockedCipher, masterKey)
+                                    },
+                                    onUseVaultPin = {},
+                                    onError = {},
+                                )
+                            }
+                        }
+                    } else null
+                    onSetupComplete(pin, recoveryKey, decoyPin.ifBlank { null }, enrollCallback)
+                },
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 shape = RoundedCornerShape(AeroTokens.RadiusPill),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
@@ -164,15 +214,4 @@ fun VaultSetupScreen(
             }
         }
     }
-}
-
-private fun generateLocalRecoveryKey(): String {
-    val alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
-    val rng = SecureRandom()
-    val sb = StringBuilder(29)
-    for (i in 0 until 24) {
-        if (i > 0 && i % 4 == 0) sb.append('-')
-        sb.append(alphabet[rng.nextInt(alphabet.length)])
-    }
-    return sb.toString()
 }
