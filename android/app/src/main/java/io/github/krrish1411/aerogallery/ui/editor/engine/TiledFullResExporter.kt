@@ -10,7 +10,11 @@ import androidx.exifinterface.media.ExifInterface
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge.ParsedMediaMetadata
 import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
 import io.github.krrish1411.aerogallery.ui.editor.tools.ExifFrameRenderer
+import io.github.krrish1411.aerogallery.ui.editor.tools.MarkupItem
+import io.github.krrish1411.aerogallery.ui.editor.tools.MarkupOverlayTool
 import io.github.krrish1411.aerogallery.ui.editor.tools.PerspectiveCropTool
+import io.github.krrish1411.aerogallery.ui.editor.tools.PrivacyBrushTool
+import io.github.krrish1411.aerogallery.ui.editor.tools.PrivacyStroke
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -32,6 +36,8 @@ object TiledFullResExporter {
         metadata: ParsedMediaMetadata? = null,
         overwriteOriginal: Boolean = false,
         jpegQuality: Int = 94,
+        markupItems: List<MarkupItem> = emptyList(),
+        privacyStrokes: List<PrivacyStroke> = emptyList(),
     ): File? = withContext(Dispatchers.IO) {
         runCatching {
             val mutable = ExifBitmapLoader.decodeOrientedBitmap(
@@ -53,12 +59,27 @@ object TiledFullResExporter {
                 mutable
             }
 
+            val afterAdvanced = AeroAdvancedEffects.applyAll(afterLut, state)
+            if (afterAdvanced !== afterLut) afterLut.recycle()
+
+            val afterPrivacy = if (privacyStrokes.isNotEmpty()) {
+                val blurred = PrivacyBrushTool.applyStrokes(afterAdvanced, privacyStrokes)
+                if (blurred !== afterAdvanced) afterAdvanced.recycle()
+                blurred
+            } else afterAdvanced
+
+            val afterMarkup = if (markupItems.isNotEmpty()) {
+                val marked = MarkupOverlayTool.renderMarkup(afterPrivacy, markupItems)
+                if (marked !== afterPrivacy) afterPrivacy.recycle()
+                marked
+            } else afterPrivacy
+
             val afterTransform = if (state.rotationDegrees != 0f || state.flipHorizontal) {
-                val transformed = PerspectiveCropTool.rotateAndFlip(afterLut, state.rotationDegrees, state.flipHorizontal)
-                if (transformed !== afterLut) afterLut.recycle()
+                val transformed = PerspectiveCropTool.rotateAndFlip(afterMarkup, state.rotationDegrees, state.flipHorizontal)
+                if (transformed !== afterMarkup) afterMarkup.recycle()
                 transformed
             } else {
-                afterLut
+                afterMarkup
             }
 
             val finalBitmap = if (state.frameEnabled && metadata != null) {

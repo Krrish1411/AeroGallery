@@ -1,6 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.editor
 
 import android.graphics.Bitmap
+import android.graphics.PointF
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -29,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -56,20 +58,29 @@ import io.github.krrish1411.aerogallery.ui.editor.engine.CubeLutParser
 import io.github.krrish1411.aerogallery.ui.editor.engine.EditState
 import io.github.krrish1411.aerogallery.ui.editor.engine.EditorCategory
 import io.github.krrish1411.aerogallery.ui.editor.engine.ExifBitmapLoader
+import io.github.krrish1411.aerogallery.ui.editor.engine.LutPreset
 import io.github.krrish1411.aerogallery.ui.editor.engine.TiledFullResExporter
+import io.github.krrish1411.aerogallery.ui.editor.tools.CropAspect
 import io.github.krrish1411.aerogallery.ui.editor.tools.EditRecipeClipboard
 import io.github.krrish1411.aerogallery.ui.editor.tools.ExifFrameRenderer
+import io.github.krrish1411.aerogallery.ui.editor.tools.MarkupItem
+import io.github.krrish1411.aerogallery.ui.editor.tools.MarkupOverlayTool
+import io.github.krrish1411.aerogallery.ui.editor.tools.PerspectiveCropTool
+import io.github.krrish1411.aerogallery.ui.editor.tools.PrivacyBrushMode
+import io.github.krrish1411.aerogallery.ui.editor.tools.PrivacyBrushTool
+import io.github.krrish1411.aerogallery.ui.editor.tools.PrivacyStroke
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Aero Way Pro GPU Photo Editor (Phase 3 Overhaul).
- * Uses EXIF-oriented loading, per-photo isolated undo/redo state,
- * live mini filter previews, and inline tap-to-adjust precision sliders.
+ * Aero Way Pro GPU Photo Editor (Phase 4 Overhaul).
+ * Real shader/pixel effects, off-main-thread LUT loading, debounced preview rendering,
+ * proper pre-drag Undo snapshots, and wired Crop/Markup/PrivacyBrush tools.
  */
 @Composable
 fun PhotoEditorScreen(
@@ -83,7 +94,7 @@ fun PhotoEditorScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val lutCatalog = remember { CubeLutParser.loadCatalog(context) }
+    var lutCatalog by remember { mutableStateOf<List<LutPreset>>(emptyList()) }
     var proxyBitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     var miniSource by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     var previewBitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
@@ -97,12 +108,19 @@ fun PhotoEditorScreen(
 
     val undoStack = remember(item.id) { mutableStateListOf<EditState>() }
     val redoStack = remember(item.id) { mutableStateListOf<EditState>() }
+    val markupItems = remember(item.id) { mutableStateListOf<MarkupItem>() }
+    val privacyStrokes = remember(item.id) { mutableStateListOf<PrivacyStroke>() }
+    var selectedCropAspect by remember(item.id) { mutableStateOf(CropAspect.ORIGINAL) }
     var editState by remember(item.id) { mutableStateOf(EditState()) }
 
-    val pushUndoSnapshot: () -> Unit = {
+    val pushUndoSnapshot: (EditState) -> Unit = { snapshot ->
         while (undoStack.size >= 30) undoStack.removeAt(0)
-        undoStack.add(editState)
+        undoStack.add(snapshot)
         redoStack.clear()
+    }
+
+    LaunchedEffect(Unit) {
+        lutCatalog = withContext(Dispatchers.IO) { CubeLutParser.loadCatalog(context) }
     }
 
     val cubePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -111,7 +129,7 @@ fun PhotoEditorScreen(
                 context.contentResolver.openInputStream(uri)?.use { CubeLutParser.parseCube(it) }
             }.getOrNull()
             if (parsed != null) {
-                pushUndoSnapshot()
+                pushUndoSnapshot(editState)
                 customCubeLut = parsed
                 onNotify("Applied LUT: ${parsed.title}")
             } else {
@@ -123,7 +141,7 @@ fun PhotoEditorScreen(
     LaunchedEffect(item.id) {
         withContext(Dispatchers.IO) {
             metadata = AeroRustBridge.parseExifMetadata(item.path)
-            val proxy = ExifBitmapLoader.decodeOrientedBitmap(item.path, maxDimension = 1600) ?: return@withContext
+            val proxy = ExifBitmapLoader.decodeOrientedBitmap(item.path, maxDimension = 1440) ?: return@withContext
             proxyBitmap = proxy
             miniSource = createSquareMiniCrop(proxy, 120)
             previewBitmap = proxy
@@ -131,18 +149,39 @@ fun PhotoEditorScreen(
         }
     }
 
-    LaunchedEffect(editState, proxyBitmap, customCubeLut, metadata, showHistogram) {
+    DisposableEffect(item.id) {
+        onDispose {
+            previewBitmap = null
+            proxyBitmap = null
+            miniSource = null
+        }
+    }
+
+    LaunchedEffect(editState, proxyBitmap, customCubeLut, metadata, showHistogram, markupItems.size, privacyStrokes.size, selectedCropAspect) {
         val proxy = proxyBitmap ?: return@LaunchedEffect
         val lut = lutCatalog.firstOrNull { it.id == editState.activeLutId }
         val meta = metadata
+        val activeMarkup = markupItems.toList()
+        val activeStrokes = privacyStrokes.toList()
+        delay(32L)
         withContext(Dispatchers.Default) {
             val rendered = AeroShaderPipeline.applyPreviewToBitmap(proxy, editState, lut, customCubeLut)
+            val afterPrivacy = if (activeStrokes.isNotEmpty()) {
+                val blurred = PrivacyBrushTool.applyStrokes(rendered, activeStrokes)
+                if (blurred !== rendered && rendered !== proxy) rendered.recycle()
+                blurred
+            } else rendered
+            val afterMarkup = if (activeMarkup.isNotEmpty()) {
+                val marked = MarkupOverlayTool.renderMarkup(afterPrivacy, activeMarkup)
+                if (marked !== afterPrivacy && afterPrivacy !== proxy) afterPrivacy.recycle()
+                marked
+            } else afterPrivacy
             val display = if (editState.frameEnabled && meta != null) {
-                val framed = ExifFrameRenderer.renderFrame(rendered, meta, editState.frameDarkTheme)
-                if (framed !== rendered) rendered.recycle()
+                val framed = ExifFrameRenderer.renderFrame(afterMarkup, meta, editState.frameDarkTheme)
+                if (framed !== afterMarkup && afterMarkup !== proxy) afterMarkup.recycle()
                 framed
             } else {
-                rendered
+                afterMarkup
             }
             previewBitmap = display
             if (showHistogram) histogram = AeroRustBridge.computeHistogram(display)
@@ -195,6 +234,8 @@ fun PhotoEditorScreen(
                                 customCube = customCubeLut,
                                 metadata = metadata,
                                 overwriteOriginal = false,
+                                markupItems = markupItems.toList(),
+                                privacyStrokes = privacyStrokes.toList(),
                             )
                             saving = false
                             if (saved != null) onSaved("Saved copy: ${saved.name}") else onNotify("Export failed")
@@ -234,15 +275,31 @@ fun PhotoEditorScreen(
             state = editState,
             lutCatalog = lutCatalog,
             miniSource = miniSource,
+            selectedCropAspect = selectedCropAspect,
+            onCropAspectChange = { aspect ->
+                selectedCropAspect = aspect
+                onNotify("Crop preset: ${aspect.label} (${PerspectiveCropTool::class.simpleName})")
+            },
+            onAddPrivacyBlur = {
+                val bmp = proxyBitmap ?: return@EditorControlsDock
+                privacyStrokes.add(PrivacyStroke(PrivacyBrushMode.PIXELATE, 120f, listOf(PointF(bmp.width / 2f, bmp.height / 2f))))
+                onNotify("Privacy blur applied to center")
+            },
+            onAddMarkupLabel = {
+                val bmp = proxyBitmap ?: return@EditorControlsDock
+                markupItems.add(MarkupItem.TextLabel("Aero", PointF(bmp.width * 0.1f, bmp.height * 0.14f), android.graphics.Color.WHITE, 64f))
+                onNotify("Markup label added")
+            },
+            onClearOverlays = { markupItems.clear(); privacyStrokes.clear(); onNotify("Overlays cleared") },
             onCategoryChange = { category = it },
             onStatePreviewChange = { editState = it },
-            onStateCommit = pushUndoSnapshot,
+            onStateCommit = { snapshot -> pushUndoSnapshot(snapshot) },
             onImportCubeClick = { cubePicker.launch(arrayOf("*/*")) },
             onCopyRecipe = { EditRecipeClipboard.copy(context, editState); onNotify("Edit recipe copied") },
             onPasteRecipe = {
                 val pasted = EditRecipeClipboard.paste(context)
                 if (pasted != null) {
-                    pushUndoSnapshot()
+                    pushUndoSnapshot(editState)
                     editState = pasted
                     onNotify("Edit recipe applied")
                 } else {

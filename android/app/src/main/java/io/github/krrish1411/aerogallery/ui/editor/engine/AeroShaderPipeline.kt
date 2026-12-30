@@ -134,16 +134,19 @@ object AeroShaderPipeline {
             base
         }
 
+        val advanced = AeroAdvancedEffects.applyAll(lutApplied, state)
+        if (advanced !== lutApplied) lutApplied.recycle()
+
         return if (state.rotationDegrees != 0f || state.flipHorizontal) {
             val transformed = PerspectiveCropTool.rotateAndFlip(
-                lutApplied,
+                advanced,
                 state.rotationDegrees,
                 state.flipHorizontal,
             )
-            if (transformed !== lutApplied) lutApplied.recycle()
+            if (transformed !== advanced) advanced.recycle()
             transformed
         } else {
-            lutApplied
+            advanced
         }
     }
 }

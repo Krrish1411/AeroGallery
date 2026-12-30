@@ -40,6 +40,7 @@ import io.github.krrish1411.aerogallery.ui.editor.engine.EditState
 import io.github.krrish1411.aerogallery.ui.editor.engine.EditorCategory
 import io.github.krrish1411.aerogallery.ui.editor.engine.HslColor
 import io.github.krrish1411.aerogallery.ui.editor.engine.LutPreset
+import io.github.krrish1411.aerogallery.ui.editor.tools.CropAspect
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
@@ -62,9 +63,14 @@ fun EditorControlsDock(
     state: EditState,
     lutCatalog: List<LutPreset>,
     miniSource: Bitmap?,
+    selectedCropAspect: CropAspect = CropAspect.ORIGINAL,
+    onCropAspectChange: (CropAspect) -> Unit = {},
+    onAddPrivacyBlur: () -> Unit = {},
+    onAddMarkupLabel: () -> Unit = {},
+    onClearOverlays: () -> Unit = {},
     onCategoryChange: (EditorCategory) -> Unit,
     onStatePreviewChange: (EditState) -> Unit,
-    onStateCommit: () -> Unit,
+    onStateCommit: (EditState) -> Unit,
     onImportCubeClick: () -> Unit,
     onCopyRecipe: () -> Unit,
     onPasteRecipe: () -> Unit,
@@ -73,6 +79,16 @@ fun EditorControlsDock(
     var selectedHslIdx by remember { mutableIntStateOf(0) }
     var selectedLutCategory by remember { mutableStateOf("All") }
     var selectedAdjust by remember { mutableStateOf(AdjustTool.EXPOSURE) }
+    var dragStartSnapshot by remember { mutableStateOf<EditState?>(null) }
+
+    val beginOrContinueDrag: (EditState) -> Unit = { next ->
+        if (dragStartSnapshot == null) dragStartSnapshot = state
+        onStatePreviewChange(next)
+    }
+    val finishDrag: () -> Unit = {
+        dragStartSnapshot?.let { onStateCommit(it) }
+        dragStartSnapshot = null
+    }
 
     val lutCategories = remember(lutCatalog) {
         listOf("All") + lutCatalog.map { it.category }.filter { it != "All" }.distinct()
@@ -92,8 +108,8 @@ fun EditorControlsDock(
                 EditorCategory.FILTERS -> {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (state.activeLutId != "none") {
-                            DetentSlider("Intensity", state.lutIntensity, 0f..1f, 1f, onStateCommit) {
-                                onStatePreviewChange(state.copy(lutIntensity = it))
+                            DetentSlider("Intensity", state.lutIntensity, 0f..1f, 1f, finishDrag) {
+                                beginOrContinueDrag(state.copy(lutIntensity = it))
                             }
                         }
                         Row(
@@ -117,7 +133,7 @@ fun EditorControlsDock(
                             miniSource = miniSource,
                             luts = filteredLuts,
                             activeLutId = state.activeLutId,
-                            onSelectLut = { lut -> onStateCommit(); onStatePreviewChange(state.copy(activeLutId = lut.id)) },
+                            onSelectLut = { lut -> onStateCommit(state); onStatePreviewChange(state.copy(activeLutId = lut.id)) },
                             onImportCubeClick = onImportCubeClick,
                         )
                     }
@@ -145,8 +161,8 @@ fun EditorControlsDock(
                         AdjustTool.VIGNETTE -> state.copy(vignette = v)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        DetentSlider(selectedAdjust.label, value, selectedAdjust.range, 0f, onStateCommit, showReset = value != 0f) {
-                            onStatePreviewChange(updateTool(it))
+                        DetentSlider(selectedAdjust.label, value, selectedAdjust.range, 0f, finishDrag, showReset = value != 0f) {
+                            beginOrContinueDrag(updateTool(it))
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -198,21 +214,30 @@ fun EditorControlsDock(
                         }
                     }
                     val currentBand = state.hslBands[selectedHslIdx]
-                    DetentSlider("Sat (${HslColor.entries[selectedHslIdx].label})", currentBand.saturation, -1f..1f, 0f, onStateCommit) { newVal ->
+                    DetentSlider("Sat (${HslColor.entries[selectedHslIdx].label})", currentBand.saturation, -1f..1f, 0f, finishDrag) { newVal ->
                         val updated = state.hslBands.toMutableList()
                         updated[selectedHslIdx] = currentBand.copy(saturation = newVal)
-                        onStatePreviewChange(state.copy(hslBands = updated))
+                        beginOrContinueDrag(state.copy(hslBands = updated))
                     }
                 }
 
                 EditorCategory.TOOLS -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ToolActionChip("Rotate -90°", { onStateCommit(); onStatePreviewChange(state.copy(rotationDegrees = (state.rotationDegrees + 270f) % 360f)) }, Modifier.weight(1f))
-                        ToolActionChip("Rotate +90°", { onStateCommit(); onStatePreviewChange(state.copy(rotationDegrees = (state.rotationDegrees + 90f) % 360f)) }, Modifier.weight(1f))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ToolActionChip("Rot -90°", { onStateCommit(state); onStatePreviewChange(state.copy(rotationDegrees = (state.rotationDegrees + 270f) % 360f)) }, Modifier.weight(1f))
+                        ToolActionChip("Rot +90°", { onStateCommit(state); onStatePreviewChange(state.copy(rotationDegrees = (state.rotationDegrees + 90f) % 360f)) }, Modifier.weight(1f))
+                        ToolActionChip("Flip H", { onStateCommit(state); onStatePreviewChange(state.copy(flipHorizontal = !state.flipHorizontal)) }, Modifier.weight(1f))
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ToolActionChip("Flip H", { onStateCommit(); onStatePreviewChange(state.copy(flipHorizontal = !state.flipHorizontal)) }, Modifier.weight(1f))
-                        ToolActionChip("Copy Edits", onCopyRecipe, Modifier.weight(1f))
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CropAspect.entries.forEach { aspect ->
+                            val active = aspect == selectedCropAspect
+                            ToolActionChip(aspect.label, { onCropAspectChange(aspect) }, Modifier)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ToolActionChip("Blur", onAddPrivacyBlur, Modifier.weight(1f))
+                        ToolActionChip("Label", onAddMarkupLabel, Modifier.weight(1f))
+                        ToolActionChip("Clear", onClearOverlays, Modifier.weight(1f))
+                        ToolActionChip("Copy", onCopyRecipe, Modifier.weight(1f))
                         ToolActionChip("Paste", onPasteRecipe, Modifier.weight(1f))
                     }
                 }
@@ -220,12 +245,12 @@ fun EditorControlsDock(
                 EditorCategory.FRAME -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("EXIF Gallery Frame", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
-                        Switch(checked = state.frameEnabled, onCheckedChange = { onStateCommit(); onStatePreviewChange(state.copy(frameEnabled = it)) })
+                        Switch(checked = state.frameEnabled, onCheckedChange = { onStateCommit(state); onStatePreviewChange(state.copy(frameEnabled = it)) })
                     }
                     if (state.frameEnabled) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Dark Frame Theme", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
-                            Switch(checked = state.frameDarkTheme, onCheckedChange = { onStateCommit(); onStatePreviewChange(state.copy(frameDarkTheme = it)) })
+                            Switch(checked = state.frameDarkTheme, onCheckedChange = { onStateCommit(state); onStatePreviewChange(state.copy(frameDarkTheme = it)) })
                         }
                     }
                 }
