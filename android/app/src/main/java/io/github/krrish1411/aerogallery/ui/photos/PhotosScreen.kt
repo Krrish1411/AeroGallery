@@ -32,7 +32,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -98,13 +97,9 @@ fun PhotosScreen(
     var topBarVisible by remember { mutableStateOf(true) }
     var prevIndex by remember { mutableIntStateOf(0) }
 
-    val snapshot by produceState(
-        initialValue = TimelineSnapshot.Empty,
-        key1 = media,
-        key2 = activeFilter,
-        key3 = searchQuery,
-    ) {
-        value = withContext(Dispatchers.Default) {
+    var snapshot by remember { mutableStateOf(TimelineSnapshot.Empty) }
+    LaunchedEffect(media, activeFilter, searchQuery) {
+        snapshot = withContext(Dispatchers.Default) {
             buildTimelineSnapshot(media, activeFilter, searchQuery)
         }
     }
