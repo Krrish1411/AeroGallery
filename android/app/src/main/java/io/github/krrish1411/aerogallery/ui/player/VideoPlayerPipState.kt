@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.util.Consumer
-import androidx.media3.common.C
 
 @Composable
 internal fun rememberInPipMode(activity: Activity?): Boolean {
@@ -31,7 +30,7 @@ internal fun rememberInPipMode(activity: Activity?): Boolean {
 internal fun rememberLoudnessEnhancer(audioSessionId: Int): LoudnessEnhancer? {
     var enhancer by remember { mutableStateOf<LoudnessEnhancer?>(null) }
     DisposableEffect(audioSessionId) {
-        val created = if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId != 0) {
+        val created = if (audioSessionId > 0) {
             runCatching { LoudnessEnhancer(audioSessionId) }.getOrNull()
         } else null
         enhancer = created
