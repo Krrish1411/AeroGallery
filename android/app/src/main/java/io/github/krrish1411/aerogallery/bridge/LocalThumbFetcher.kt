@@ -66,6 +66,19 @@ class LocalThumbFetcher(
             )
         }
 
+        // Fallback to pre-warmed 200px micro-thumbnail (< 1 ms during fast scrub/scroll)
+        if (data.sizePx != 200) {
+            val warmFile = File(cacheDir, "t_${data.id}_${data.dateModifiedSec}_200.webp")
+            if (warmFile.exists() && warmFile.length() > 0L) {
+                warmFile.setLastModified(System.currentTimeMillis())
+                return SourceFetchResult(
+                    source = ImageSource(warmFile.toOkioPath(), FileSystem.SYSTEM),
+                    mimeType = "image/webp",
+                    dataSource = DataSource.DISK,
+                )
+            }
+        }
+
         if (data.cacheOnly) {
             // Fast scrub/fling mode: never hit slow Binder IPC on a disk miss.
             return null
