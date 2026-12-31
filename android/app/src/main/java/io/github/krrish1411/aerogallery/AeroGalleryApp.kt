@@ -12,6 +12,7 @@ import io.github.krrish1411.aerogallery.bridge.LocalThumbFetcher
 import io.github.krrish1411.aerogallery.bridge.LocalThumbKeyer
 import io.github.krrish1411.aerogallery.data.AeroDatabase
 import io.github.krrish1411.aerogallery.data.AeroPreferences
+import io.github.krrish1411.aerogallery.data.BackgroundThumbPrewarmer
 import io.github.krrish1411.aerogallery.data.HardCacheManager
 import io.github.krrish1411.aerogallery.data.MediaRepository
 import io.github.krrish1411.aerogallery.data.VaultRepository
@@ -30,6 +31,7 @@ class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
         private set
     val vaultRepository: VaultRepository by lazy { VaultRepository(this) }
     val peopleAddonManager: PeopleAddonManager by lazy { PeopleAddonManager(this) }
+    val thumbPrewarmer: BackgroundThumbPrewarmer by lazy { BackgroundThumbPrewarmer(this, cacheManager) }
 
     override fun onCreate() {
         super.onCreate()

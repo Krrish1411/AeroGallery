@@ -59,16 +59,18 @@ class MainActivity : FragmentActivity() {
     override fun onPause() {
         BiometricStrongHelper.clearPendingAuth()
         VaultLockGuard.recordBackgroundPause()
+        (application as AeroGalleryApp).thumbPrewarmer.setPaused(true)
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        val app = application as AeroGalleryApp
+        app.thumbPrewarmer.setPaused(false)
         if (VaultLockGuard.shouldAutoLockOnResume(graceMs = 30_000L)) {
             vaultAutoLockTick.value += 1
         }
         mediaRefreshTick.value += 1
-        val app = application as AeroGalleryApp
         lifecycleScope.launch(Dispatchers.IO) { app.cacheManager.purgeShareTemp() }
     }
 }
@@ -125,6 +127,7 @@ private fun AeroGalleryRoot(
             )
             mediaItems = loaded
             isInitialLoading = false
+            app.thumbPrewarmer.startWarmup(scope, loaded, thumbSizePx = 200)
             folders = withContext(Dispatchers.Default) {
                 loaded.groupBy { it.bucketId }.mapNotNull { (bucketId, items) ->
                     val first = items.firstOrNull() ?: return@mapNotNull null

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,9 +45,8 @@ import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 
 /**
- * Clean borderless photo-first grid tile.
- * Videos show only a crisp bottom-right duration pill with a tiny 12dp play triangle.
- * Selected state smoothly shrinks to 0.88f scale with 8dp rounded corners (140ms).
+ * Allocation-free borderless photo-first grid tile.
+ * Only allocates animation state and rounded corner clipping when [inSelectionMode] is active.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -57,19 +57,11 @@ fun PhotoGridTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     thumbSizePx: Int = 240,
+    inSelectionMode: Boolean = false,
+    cacheOnly: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
-    val scale by animateFloatAsState(
-        targetValue = if (isSelected) 0.88f else 1f,
-        animationSpec = tween(AeroTokens.DurationMicro, easing = AeroTokens.EnterEasing),
-        label = "tileScale",
-    )
-    val cornerRadius by animateDpAsState(
-        targetValue = if (isSelected) 8.dp else AeroTokens.RadiusGridThumb,
-        animationSpec = tween(AeroTokens.DurationMicro, easing = AeroTokens.EnterEasing),
-        label = "tileRadius",
-    )
 
     Box(
         modifier = modifier
@@ -77,16 +69,30 @@ fun PhotoGridTile(
             .background(colors.bgSurfaceAlt)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Box(
-            modifier = Modifier
+        val innerModifier = if (inSelectionMode) {
+            val scale by animateFloatAsState(
+                targetValue = if (isSelected) 0.88f else 1f,
+                animationSpec = tween(AeroTokens.DurationMicro, easing = AeroTokens.EnterEasing),
+                label = "tileScale",
+            )
+            val cornerRadius by animateDpAsState(
+                targetValue = if (isSelected) 8.dp else AeroTokens.RadiusGridThumb,
+                animationSpec = tween(AeroTokens.DurationMicro, easing = AeroTokens.EnterEasing),
+                label = "tileRadius",
+            )
+            Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                 }
-                .clip(RoundedCornerShape(cornerRadius)),
-        ) {
-            val thumbRequest = rememberLocalThumbRequest(item, thumbSizePx)
+                .clip(RoundedCornerShape(cornerRadius))
+        } else {
+            Modifier.fillMaxSize()
+        }
+
+        Box(modifier = innerModifier) {
+            val thumbRequest = rememberLocalThumbRequest(item, thumbSizePx, cacheOnly)
             AsyncImage(
                 model = thumbRequest,
                 contentDescription = item.displayName,
@@ -145,18 +151,30 @@ fun PhotoGridTile(
             }
         }
 
-        if (isSelected) {
-            Icon(
-                imageVector = Icons.Outlined.CheckCircle,
-                contentDescription = "Selected",
-                tint = colors.onAccent,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(colors.accent),
-            )
+        if (inSelectionMode) {
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Outlined.CheckCircle,
+                    contentDescription = "Selected",
+                    tint = colors.onAccent,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(7.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.25f))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+                )
+            }
         }
     }
 }

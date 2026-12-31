@@ -42,6 +42,7 @@ fun buildLocalThumbRequest(
     context: Context,
     item: MediaItem,
     sizePx: Int,
+    cacheOnly: Boolean = false,
 ): ImageRequest {
     val key = LocalThumbKey(
         id = item.id,
@@ -49,6 +50,7 @@ fun buildLocalThumbRequest(
         dateModifiedSec = item.dateModifiedSec,
         isVideo = item.isVideo,
         sizePx = sizePx,
+        cacheOnly = cacheOnly,
     )
     return ImageRequest.Builder(context)
         .data(key)
@@ -66,9 +68,10 @@ fun buildLocalThumbRequest(
 fun rememberLocalThumbRequest(
     item: MediaItem,
     sizePx: Int = 240,
+    cacheOnly: Boolean = false,
 ): ImageRequest {
     val context = LocalContext.current
-    return remember(item.id, item.dateModifiedSec, sizePx) {
-        buildLocalThumbRequest(context, item, sizePx)
+    return remember(item.id, item.dateModifiedSec, sizePx, cacheOnly) {
+        buildLocalThumbRequest(context, item, sizePx, cacheOnly)
     }
 }

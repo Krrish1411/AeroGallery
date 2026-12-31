@@ -1,11 +1,13 @@
 package io.github.krrish1411.aerogallery.data
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+@Immutable
 data class MediaItem(
     val id: Long,
     val contentUri: Uri,
@@ -31,6 +33,16 @@ data class MediaItem(
         get() = path.contains("Screenshots", ignoreCase = true) ||
             bucketName.equals("Screenshots", ignoreCase = true)
 
+    val isCamera: Boolean
+        get() = bucketName.equals("Camera", ignoreCase = true) ||
+            path.contains("/DCIM/Camera", ignoreCase = true)
+
+    val epochDay: Long
+        get() = Instant.ofEpochSecond(dateAddedSec)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+            .toEpochDay()
+
     val monthYearKey: String
         get() = monthFormatter.format(Instant.ofEpochSecond(dateAddedSec))
 
@@ -41,6 +53,7 @@ data class MediaItem(
     }
 }
 
+@Immutable
 data class FolderSummary(
     val bucketId: String,
     val name: String,
@@ -53,9 +66,10 @@ data class FolderSummary(
 enum class MediaFilter(val label: String) {
     ALL("All"),
     VIDEOS("Videos"),
-    JXL("JXL"),
-    SCREENSHOTS("Screenshots"),
     FAVORITES("Favorites"),
+    SCREENSHOTS("Screenshots"),
+    CAMERA("Camera"),
+    JXL("JXL"),
 }
 
 fun formatBytes(bytes: Long): String {

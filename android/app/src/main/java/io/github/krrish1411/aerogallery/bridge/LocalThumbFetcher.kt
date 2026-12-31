@@ -15,6 +15,7 @@ import coil3.fetch.SourceFetchResult
 import coil3.key.Keyer
 import coil3.request.Options
 import io.github.krrish1411.aerogallery.data.HardCacheManager
+import io.github.krrish1411.aerogallery.data.MediaItem
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import okio.buffer
@@ -31,6 +32,7 @@ data class LocalThumbKey(
     val dateModifiedSec: Long,
     val isVideo: Boolean,
     val sizePx: Int,
+    val cacheOnly: Boolean = false,
 )
 
 class LocalThumbKeyer : Keyer<LocalThumbKey> {
@@ -62,6 +64,11 @@ class LocalThumbFetcher(
                 mimeType = "image/webp",
                 dataSource = DataSource.DISK,
             )
+        }
+
+        if (data.cacheOnly) {
+            // Fast scrub/fling mode: never hit slow Binder IPC on a disk miss.
+            return null
         }
 
         // L2 Miss Path: OS hardware-accelerated thumbnail generator (API 29+)
@@ -96,28 +103,6 @@ class LocalThumbFetcher(
         )
     }
 
-    private fun writeAtomicWebp(bitmap: Bitmap, target: File): Long {
-        val tmp = File(target.parentFile, "${target.name}.tmp")
-        return runCatching {
-            FileOutputStream(tmp).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, WEBP_QUALITY, out)
-            }
-            if (tmp.exists() && tmp.length() > 0L) {
-                val len = tmp.length()
-                if (tmp.renameTo(target)) len else {
-                    tmp.delete()
-                    0L
-                }
-            } else {
-                tmp.delete()
-                0L
-            }
-        }.getOrElse {
-            tmp.delete()
-            0L
-        }
-    }
-
     class Factory(
         private val context: Context,
         private val cacheManager: HardCacheManager,
@@ -132,6 +117,67 @@ class LocalThumbFetcher(
     }
 
     companion object {
-        private const val WEBP_QUALITY = 80
+        private const val WEBP_QUALITY = 74
+
+        fun cacheFileFor(
+            cacheManager: HardCacheManager,
+            item: MediaItem,
+            sizePx: Int,
+        ): File = File(
+            cacheManager.getThumbCacheDir(),
+            "t_${item.id}_${item.dateModifiedSec}_${sizePx}.webp",
+        )
+
+        suspend fun warmSingleThumb(
+            context: Context,
+            cacheManager: HardCacheManager,
+            item: MediaItem,
+            sizePx: Int = 200,
+        ): Boolean {
+            val cacheFile = cacheFileFor(cacheManager, item, sizePx)
+            if (cacheFile.exists() && cacheFile.length() > 0L) return false
+
+            val osThumb = runCatching {
+                context.contentResolver.loadThumbnail(
+                    item.contentUri,
+                    Size(sizePx, sizePx),
+                    null,
+                )
+            }.getOrNull() ?: return false
+
+            return try {
+                val wroteBytes = writeAtomicWebp(osThumb, cacheFile)
+                if (wroteBytes > 0L) {
+                    cacheManager.onThumbWritten(wroteBytes)
+                    true
+                } else {
+                    false
+                }
+            } finally {
+                if (!osThumb.isRecycled) osThumb.recycle()
+            }
+        }
+
+        internal fun writeAtomicWebp(bitmap: Bitmap, target: File): Long {
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            return runCatching {
+                FileOutputStream(tmp).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, WEBP_QUALITY, out)
+                }
+                if (tmp.exists() && tmp.length() > 0L) {
+                    val len = tmp.length()
+                    if (tmp.renameTo(target)) len else {
+                        tmp.delete()
+                        0L
+                    }
+                } else {
+                    tmp.delete()
+                    0L
+                }
+            }.getOrElse {
+                tmp.delete()
+                0L
+            }
+        }
     }
 }
