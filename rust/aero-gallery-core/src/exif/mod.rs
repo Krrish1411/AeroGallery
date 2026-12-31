@@ -89,15 +89,23 @@ pub fn parse_exif_bytes(bytes: Vec<u8>) -> Result<MediaMetadata, ExifError> {
     })
 }
 
-/// Strips JPEG APP1 (EXIF/XMP), APP13 (IPTC), and COM segments without re-encoding pixels.
+/// Strips JPEG APP1 (EXIF/XMP), APP13 (IPTC), COM segments, and trailing data after EOI
+/// (e.g. motion-photo video payloads) while preserving a minimal 1-tag Orientation APP1 if != 1.
 #[uniffi::export]
 pub fn strip_jpeg_metadata(bytes: Vec<u8>) -> Result<Vec<u8>, ExifError> {
     if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
         return Err(ExifError::InvalidImage);
     }
 
+    let orientation = read_exif_orientation(&bytes).unwrap_or(1);
+
     let mut out = Vec::with_capacity(bytes.len());
     out.extend_from_slice(&[0xFF, 0xD8]);
+
+    // Inject minimal 1-tag EXIF APP1 block containing ONLY Orientation (if rotated/flipped).
+    if (2..=8).contains(&orientation) {
+        out.extend_from_slice(&build_minimal_orientation_app1(orientation));
+    }
 
     let mut pos = 2;
     while pos + 1 < bytes.len() {
@@ -106,9 +114,14 @@ pub fn strip_jpeg_metadata(bytes: Vec<u8>) -> Result<Vec<u8>, ExifError> {
             break;
         }
         let marker = bytes[pos + 1];
-        // Start of Scan: copy remaining compressed bitstream untouched
-        if marker == 0xDA || marker == 0xD9 {
-            out.extend_from_slice(&bytes[pos..]);
+        // Start of Scan / EOI: copy up to the first EOI marker (0xFF 0xD9) to drop trailing motion-photo data.
+        if marker == 0xDA {
+            let scan_end = find_jpeg_eoi(&bytes, pos + 2).unwrap_or(bytes.len());
+            out.extend_from_slice(&bytes[pos..scan_end]);
+            break;
+        }
+        if marker == 0xD9 {
+            out.extend_from_slice(&[0xFF, 0xD9]);
             break;
         }
         if marker == 0x00 || (0xD0..=0xD7).contains(&marker) || marker == 0x01 {
@@ -133,6 +146,44 @@ pub fn strip_jpeg_metadata(bytes: Vec<u8>) -> Result<Vec<u8>, ExifError> {
     }
 
     Ok(out)
+}
+
+fn read_exif_orientation(bytes: &[u8]) -> Option<u16> {
+    let mut cursor = Cursor::new(bytes);
+    let exif = Reader::new().read_from_container(&mut cursor).ok()?;
+    exif.get_field(Tag::Orientation, In::PRIMARY)?
+        .value
+        .get_uint(0)
+        .map(|v| v as u16)
+}
+
+fn find_jpeg_eoi(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut i = start;
+    while i + 1 < bytes.len() {
+        if bytes[i] == 0xFF && bytes[i + 1] == 0xD9 {
+            return Some(i + 2);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn build_minimal_orientation_app1(orientation: u16) -> Vec<u8> {
+    // APP1 marker + length (34 bytes = 2 + 6 + 26)
+    let mut seg = Vec::with_capacity(36);
+    seg.extend_from_slice(&[0xFF, 0xE1, 0x00, 0x22]);
+    seg.extend_from_slice(b"Exif\0\0");
+    // Little-endian TIFF header: "II", 0x002A, offset to IFD0 = 8
+    seg.extend_from_slice(&[0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00]);
+    // IFD0 entry count = 1
+    seg.extend_from_slice(&[0x01, 0x00]);
+    // Tag Orientation (0x0112), Type SHORT (3), Count 1, Value orientation
+    seg.extend_from_slice(&[0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00]);
+    seg.extend_from_slice(&orientation.to_le_bytes());
+    seg.extend_from_slice(&[0x00, 0x00]);
+    // Next IFD offset = 0
+    seg.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]);
+    seg
 }
 
 fn parse_gps_coord(value: Option<&Value>, reference: Option<&str>) -> Option<f64> {
@@ -183,5 +234,24 @@ mod tests {
     #[test]
     fn rejects_non_jpeg_bytes() {
         assert!(strip_jpeg_metadata(vec![0x89, 0x50, 0x4E, 0x47]).is_err());
+    }
+
+    #[test]
+    fn preserves_orientation_and_strips_trailing_payload_after_eoi() {
+        let mut jpeg = vec![0xFF, 0xD8];
+        // Minimal EXIF APP1 with Orientation = 6 (90 deg CW portrait)
+        jpeg.extend_from_slice(&build_minimal_orientation_app1(6));
+        // COM segment (must be dropped)
+        jpeg.extend_from_slice(&[0xFF, 0xFE, 0x00, 0x06]);
+        jpeg.extend_from_slice(b"drop");
+        // SOS + dummy payload + EOI + trailing motion-photo clip bytes
+        jpeg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x04, 0x01, 0x02, 0xFF, 0xD9]);
+        jpeg.extend_from_slice(b"TRAILING_MOTION_VIDEO_BYTES");
+
+        let stripped = strip_jpeg_metadata(jpeg).expect("strip should succeed");
+        assert!(stripped.ends_with(&[0xFF, 0xD9]));
+        assert!(!stripped.windows(8).any(|w| w == b"TRAILING"));
+        assert!(!stripped.windows(4).any(|w| w == b"drop"));
+        assert_eq!(read_exif_orientation(&stripped), Some(6));
     }
 }

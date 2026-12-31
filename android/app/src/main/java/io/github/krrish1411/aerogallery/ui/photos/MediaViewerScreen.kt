@@ -177,8 +177,9 @@ fun MediaViewerScreen(
                                 menuExpanded = false
                                 scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                     val src = java.io.File(currentItem.path)
-                                    val cleanDir = java.io.File(context.cacheDir, "clean_share").apply { mkdirs() }
-                                    val cleanOut = java.io.File(cleanDir, "clean_${src.nameWithoutExtension}.jpg")
+                                    val app = context.applicationContext as AeroGalleryApp
+                                    val cleanDir = app.cacheManager.getShareTempDir()
+                                    val cleanOut = java.io.File(cleanDir, "${currentItem.id}_${System.currentTimeMillis()}_${src.nameWithoutExtension}.jpg")
                                     val ok = io.github.krrish1411.aerogallery.bridge.AeroRustBridge.stripExifToFile(src, cleanOut)
                                     launch(kotlinx.coroutines.Dispatchers.Main) {
                                         if (ok) {

@@ -62,6 +62,7 @@ fun SmartShareSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hasJxl = remember(items) { items.any { it.isJxl } }
+    val hasVideo = remember(items) { items.any { it.isVideo } }
 
     var shareAsJpg by remember { mutableStateOf(defaultShareJxlAsJpg) }
     var stripExif by remember { mutableStateOf(defaultStripExif) }
@@ -129,6 +130,20 @@ fun SmartShareSheet(
                     )
                 }
                 Switch(checked = stripExif, onCheckedChange = { stripExif = it })
+            }
+
+            if (hasVideo && stripExif) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Videos are shared as-is (GPS/metadata stripping applies to photos only).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.warning,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(AeroTokens.RadiusControl))
+                        .background(colors.warning.copy(alpha = 0.12f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
             }
 
             Spacer(Modifier.height(20.dp))
@@ -204,16 +219,20 @@ private suspend fun launchShareIntent(
     var failedSanitizeCount = 0
 
     for (item in items) {
-        val needsSanitize = !item.isVideo && (stripExif || (item.isJxl && shareAsJpg))
+        val extLower = File(item.path).extension.lowercase()
+        val isAnimatedFormat = extLower == "gif" || extLower == "webp" ||
+            item.mimeType.equals("image/gif", ignoreCase = true) ||
+            item.mimeType.equals("image/webp", ignoreCase = true)
+        val needsSanitize = !item.isVideo && !isAnimatedFormat && (stripExif || (item.isJxl && shareAsJpg))
         if (needsSanitize) {
             val source = File(item.path)
             val baseName = source.nameWithoutExtension.ifBlank { "aero_share_${item.id}" }
             val ext = when {
                 item.isJxl && shareAsJpg -> "jpg"
-                source.extension.lowercase() == "png" -> "png"
+                extLower == "png" -> "png"
                 else -> "jpg"
             }
-            val dest = File(tmpDir, "${baseName}_clean.$ext")
+            val dest = File(tmpDir, "${item.id}_${System.currentTimeMillis()}_${baseName}.$ext")
             val ok = AeroRustBridge.stripExifToFile(source, dest)
             if (ok && dest.exists() && dest.length() > 0L) {
                 uris.add(FileProvider.getUriForFile(context, authority, dest))

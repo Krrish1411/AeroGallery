@@ -136,7 +136,13 @@ class HardCacheManager(
     }
 
     suspend fun purgeShareTemp() = withContext(Dispatchers.IO) {
-        clearDirectory(shareTmpDir)
+        // Keep temp share files for 24 hours so background Gmail/WhatsApp sends never break mid-upload.
+        val cutoffMs = System.currentTimeMillis() - 86_400_000L
+        shareTmpDir.listFiles()?.forEach { child ->
+            if (child.lastModified() < cutoffMs) {
+                if (child.isDirectory) child.deleteRecursively() else child.delete()
+            }
+        }
         refreshUsage()
     }
 
