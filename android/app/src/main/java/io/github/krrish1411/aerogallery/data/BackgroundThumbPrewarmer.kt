@@ -3,7 +3,6 @@ package io.github.krrish1411.aerogallery.data
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import io.github.krrish1411.aerogallery.bridge.LocalThumbFetcher
-import io.github.krrish1411.aerogallery.bridge.ThumbTier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -56,7 +55,7 @@ class BackgroundThumbPrewarmer(
     fun startWarmup(
         scope: CoroutineScope,
         items: List<MediaItem>,
-        @Suppress("UNUSED_PARAMETER") thumbSizePx: Int = ThumbTier.MICRO_144.px,
+        @Suppress("UNUSED_PARAMETER") thumbSizePx: Int = LocalThumbFetcher.CANONICAL_PX,
     ) {
         warmupJob?.cancel()
         if (items.isEmpty()) {
@@ -67,11 +66,13 @@ class BackgroundThumbPrewarmer(
         warmupJob = scope.launch(warmupDispatcher) {
             if (!legacyCleaned) {
                 legacyCleaned = true
-                val dir = cacheManager.getThumbCacheDir()
-                dir.listFiles()?.forEach { f ->
-                    if (f.isFile && f.name.startsWith("t_") && !f.name.endsWith("_m144.webp")) {
+                cacheManager.getThumbCacheDir().listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.startsWith("t_") && !f.name.endsWith("_c320.webp")) {
                         f.delete()
                     }
+                }
+                cacheManager.getCrispCacheDir().listFiles()?.forEach { f ->
+                    if (f.isFile) f.delete()
                 }
                 cacheManager.refreshUsage()
             }
@@ -81,7 +82,7 @@ class BackgroundThumbPrewarmer(
             var alreadyCached = 0
             for (item in items) {
                 if (!isActive) return@launch
-                val existing = LocalThumbFetcher.cacheFileFor(cacheManager, item, ThumbTier.MICRO_144)
+                val existing = LocalThumbFetcher.cacheFileFor(cacheManager, item)
                 if (existing.exists() && existing.length() > 0L) {
                     alreadyCached++
                 } else {
@@ -120,7 +121,6 @@ class BackgroundThumbPrewarmer(
                         context = appContext,
                         cacheManager = cacheManager,
                         item = item,
-                        tier = ThumbTier.MICRO_144,
                     )
                     done++
                     processedSinceEmit++

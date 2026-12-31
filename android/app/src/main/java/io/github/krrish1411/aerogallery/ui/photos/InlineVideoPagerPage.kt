@@ -83,6 +83,7 @@ fun InlineVideoPagerPage(
 
     var muted by remember(media.id) { mutableStateOf(false) }
     var paused by remember(media.id) { mutableStateOf(false) }
+    var cropToFill by remember(media.id) { mutableStateOf(false) }
     var doubleTapBadge by remember(media.id) { mutableStateOf<String?>(null) }
     var lastTapMs by remember(media.id) { mutableLongStateOf(0L) }
     var lastTapX by remember(media.id) { mutableLongStateOf(-1L) }
@@ -237,6 +238,11 @@ fun InlineVideoPagerPage(
                     update = { view ->
                         view.player = player
                         view.keepScreenOn = isPlaying
+                        view.resizeMode = if (cropToFill) {
+                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        } else {
+                            AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        }
                         player.volume = if (muted) 0f else 1f
                         player.playWhenReady = !paused
                     },
@@ -286,6 +292,8 @@ fun InlineVideoPagerPage(
                     },
                     onSeekDeltaMs = ::seekDelta,
                     onToggleMute = { muted = !muted },
+                    cropToFill = cropToFill,
+                    onToggleCrop = { cropToFill = !cropToFill },
                     onOpenProPlayer = onOpenProPlayer,
                     onUserInteraction = onUserInteraction,
                 )

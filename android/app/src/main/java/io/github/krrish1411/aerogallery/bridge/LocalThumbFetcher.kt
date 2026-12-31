@@ -19,6 +19,12 @@ import coil3.key.Keyer
 import coil3.request.Options
 import io.github.krrish1411.aerogallery.data.HardCacheManager
 import io.github.krrish1411.aerogallery.data.MediaItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import okio.buffer
@@ -27,31 +33,28 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
-enum class ThumbTier(val px: Int, val prefix: String, val quality: Int) {
-    MICRO_144(144, "m144", 64),
-    CRISP_384(384, "c384", 82),
-}
-
 /**
- * 2-tier cache key for local MediaStore thumbnails backed by L2 WebP disk caches:
- * - [ThumbTier.MICRO_144]: permanent ~3-4 KB index in `aero_thumbs/` (<1ms hits)
- * - [ThumbTier.CRISP_384]: hardware `ImageDecoder` center-crop in bounded `aero_crisp/` LRU
+ * Single-tier canonical 320x320 center-cropped WebP thumbnail key.
  */
 data class LocalThumbKey(
     val id: Long,
     val uri: Uri,
     val dateModifiedSec: Long,
     val isVideo: Boolean,
-    val tier: ThumbTier = ThumbTier.MICRO_144,
-    val sizePx: Int = tier.px,
     val cacheOnly: Boolean = false,
 )
 
 class LocalThumbKeyer : Keyer<LocalThumbKey> {
     override fun key(data: LocalThumbKey, options: Options): String =
-        "lt_${data.id}_${data.dateModifiedSec}_${data.tier.prefix}"
+        "lt_${data.id}_${data.dateModifiedSec}_c320"
 }
 
+/**
+ * Ultra-light 120fps single-tier `ImageDecoder` thumbnail fetcher.
+ * - Uses `Semaphore(4)` to cap concurrent decodes.
+ * - Returns decoded 320x320 bitmap to UI IMMEDIATELY (0ms disk wait).
+ * - Writes WebP (`q=74`) asynchronously on a background `limitedParallelism(2)` scope.
+ */
 class LocalThumbFetcher(
     private val data: LocalThumbKey,
     private val context: Context,
@@ -59,14 +62,12 @@ class LocalThumbFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult? {
-        val dir = if (data.tier == ThumbTier.CRISP_384) {
-            cacheManager.getCrispCacheDir()
-        } else {
-            cacheManager.getThumbCacheDir()
-        }
-        val cacheFile = File(dir, "t_${data.id}_${data.dateModifiedSec}_${data.tier.prefix}.webp")
+        val cacheFile = File(
+            cacheManager.getThumbCacheDir(),
+            "t_${data.id}_${data.dateModifiedSec}_c320.webp",
+        )
 
-        // L2 Fast Path (< 1 ms)
+        // L2 Disk Fast Path (< 1 ms)
         if (cacheFile.exists() && cacheFile.length() > 0L) {
             cacheFile.setLastModified(System.currentTimeMillis())
             return SourceFetchResult(
@@ -78,13 +79,20 @@ class LocalThumbFetcher(
 
         if (data.cacheOnly) return null
 
-        val square = decodeHardwareCenterSquare(context, data.uri, data.isVideo, data.tier.px)
+        // L2 Miss Path (Non-blocking disk write!)
+        val square = decodeSemaphore.withPermit {
+            decodeHardwareCenterSquare(context, data.uri, data.isVideo, CANONICAL_PX)
+        }
         if (square != null) {
-            val wroteBytes = writeAtomicWebp(square, cacheFile, data.tier.quality)
-            if (wroteBytes > 0L) {
-                cacheManager.onThumbWritten(wroteBytes)
-                if (data.tier == ThumbTier.CRISP_384) {
-                    cacheManager.onCrispThumbWritten()
+            val copyForDisk = runCatching { square.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+            if (copyForDisk != null) {
+                asyncDiskScope.launch {
+                    try {
+                        val wroteBytes = writeAtomicWebp(copyForDisk, cacheFile, WEBP_QUALITY)
+                        if (wroteBytes > 0L) cacheManager.onThumbWritten(wroteBytes)
+                    } finally {
+                        if (!copyForDisk.isRecycled) copyForDisk.recycle()
+                    }
                 }
             }
             return ImageFetchResult(
@@ -94,6 +102,7 @@ class LocalThumbFetcher(
             )
         }
 
+        // Fallback (e.g. JXL or exotic format): hand raw stream to Coil decoders
         val stream = runCatching { context.contentResolver.openInputStream(data.uri) }.getOrNull()
             ?: return null
         val mime = context.contentResolver.getType(data.uri)
@@ -118,18 +127,19 @@ class LocalThumbFetcher(
     }
 
     companion object {
+        const val CANONICAL_PX = 320
+        private const val WEBP_QUALITY = 74
+        private val decodeSemaphore = Semaphore(4)
+        private val asyncDiskScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
+
         fun cacheFileFor(
             cacheManager: HardCacheManager,
             item: MediaItem,
-            tier: ThumbTier = ThumbTier.MICRO_144,
-        ): File {
-            val dir = if (tier == ThumbTier.CRISP_384) {
-                cacheManager.getCrispCacheDir()
-            } else {
-                cacheManager.getThumbCacheDir()
-            }
-            return File(dir, "t_${item.id}_${item.dateModifiedSec}_${tier.prefix}.webp")
-        }
+            @Suppress("UNUSED_PARAMETER") sizePx: Int = CANONICAL_PX,
+        ): File = File(
+            cacheManager.getThumbCacheDir(),
+            "t_${item.id}_${item.dateModifiedSec}_c320.webp",
+        )
 
         private fun decodeHardwareCenterSquare(
             context: Context,
@@ -162,9 +172,8 @@ class LocalThumbFetcher(
                 if (decoded != null) return decoded
             }
 
-            val reqSize = if (targetPx > 200) 512 else 320
             val raw = runCatching {
-                context.contentResolver.loadThumbnail(uri, Size(reqSize, reqSize), null)
+                context.contentResolver.loadThumbnail(uri, Size(512, 512), null)
             }.getOrNull() ?: return null
             return ThumbnailUtils.extractThumbnail(
                 raw,
@@ -178,15 +187,16 @@ class LocalThumbFetcher(
             context: Context,
             cacheManager: HardCacheManager,
             item: MediaItem,
-            tier: ThumbTier = ThumbTier.MICRO_144,
+            @Suppress("UNUSED_PARAMETER") sizePx: Int = CANONICAL_PX,
         ): Boolean {
-            val cacheFile = cacheFileFor(cacheManager, item, tier)
+            val cacheFile = cacheFileFor(cacheManager, item)
             if (cacheFile.exists() && cacheFile.length() > 0L) return false
 
-            val square = decodeHardwareCenterSquare(context, item.contentUri, item.isVideo, tier.px)
-                ?: return false
+            val square = decodeSemaphore.withPermit {
+                decodeHardwareCenterSquare(context, item.contentUri, item.isVideo, CANONICAL_PX)
+            } ?: return false
             return try {
-                val wroteBytes = writeAtomicWebp(square, cacheFile, tier.quality)
+                val wroteBytes = writeAtomicWebp(square, cacheFile, WEBP_QUALITY)
                 if (wroteBytes > 0L) {
                     cacheManager.onThumbWritten(wroteBytes)
                     true

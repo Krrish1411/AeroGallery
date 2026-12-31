@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Forward10
@@ -226,7 +227,18 @@ fun VideoPlayerHud(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     HudPill("${speed}x", onCycleSpeed)
-                    HudPill(aspectMode.label, onCycleAspect)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .clickable { onCycleAspect() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.AspectRatio, contentDescription = "Aspect mode", tint = Color.White, modifier = Modifier.size(14.dp))
+                        Text(aspectMode.label, style = MaterialTheme.typography.labelMedium.tnum(), color = Color.White)
+                    }
                     IconButton(onClick = onToggleLoop) {
                         Icon(Icons.Outlined.Repeat, contentDescription = "A-B Loop", tint = if (loopActive) accent else Color.White)
                     }

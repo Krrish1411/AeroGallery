@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
@@ -52,6 +53,8 @@ fun InlineVideoControls(
     onSeekTo: (Long) -> Unit,
     onSeekDeltaMs: (Long) -> Unit,
     onToggleMute: () -> Unit,
+    cropToFill: Boolean = false,
+    onToggleCrop: () -> Unit = {},
     onOpenProPlayer: () -> Unit,
     onUserInteraction: () -> Unit,
     modifier: Modifier = Modifier,
@@ -159,19 +162,39 @@ fun InlineVideoControls(
             }
 
             Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                    .background(Color.White.copy(alpha = 0.14f))
-                    .clickable {
-                        onUserInteraction()
-                        onOpenProPlayer()
-                    }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.OpenInFull, contentDescription = "Pro Player", tint = Color.White, modifier = Modifier.size(14.dp))
-                Text("Pro Player", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+                        .background(if (cropToFill) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.14f))
+                        .clickable {
+                            onUserInteraction()
+                            onToggleCrop()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.AspectRatio, contentDescription = "Aspect mode", tint = Color.White, modifier = Modifier.size(14.dp))
+                    Text(if (cropToFill) "Crop" else "Original", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable {
+                            onUserInteraction()
+                            onOpenProPlayer()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.OpenInFull, contentDescription = "Pro Player", tint = Color.White, modifier = Modifier.size(14.dp))
+                    Text("Pro Player", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                }
             }
         }
     }
