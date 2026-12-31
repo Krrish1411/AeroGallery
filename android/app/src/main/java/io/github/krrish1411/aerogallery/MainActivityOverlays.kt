@@ -228,8 +228,18 @@ fun MainActivityOverlays(
                 onBack = { onToolRouteChange(null) },
                 onTrashItem = { item ->
                     val moved = app.mediaRepository.moveToRecycleBin(item)
-                    if (moved) onRefreshMedia()
-                    moved
+                    if (moved) {
+                        onRefreshMedia()
+                        true
+                    } else {
+                        val sender = app.mediaRepository.createTrashRequest(listOf(item))
+                        if (sender != null) {
+                            trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                            true
+                        } else {
+                            false
+                        }
+                    }
                 },
                 onRestoreLastTrashed = { item ->
                     val entry = recycleBinItems.firstOrNull { it.originalPath == item.path }
@@ -246,7 +256,20 @@ fun MainActivityOverlays(
                 loadAlbumMediaIds = { id -> app.database.dao().observeAlbumMediaIds(id).first().toSet() },
                 onBack = { onToolRouteChange(null) },
                 onNotify = onNotify,
-                onTrashOriginal = { item -> app.mediaRepository.moveToRecycleBin(item) },
+                onTrashOriginal = { item ->
+                    val moved = app.mediaRepository.moveToRecycleBin(item)
+                    if (moved) {
+                        true
+                    } else {
+                        val sender = app.mediaRepository.createTrashRequest(listOf(item))
+                        if (sender != null) {
+                            trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                },
                 onComplete = onRefreshMedia,
             )
             activeToolRoute == "date" -> ExifDateFixerScreen(
