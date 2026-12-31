@@ -39,7 +39,7 @@ jobs:
       - run: node scripts/check-lines.mjs
 
       - name: Setup Java 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
@@ -93,12 +93,19 @@ jobs:
           AERO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:lintDebug assembleRelease --no-daemon
+          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --no-daemon
+
+      - name: Verify Signed APK Signature
+        run: |
+          APK_SRC=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose "$APK_SRC"
 
       - name: Prepare Release Assets & SHA-256 Checksums
         id: assets
         run: |
-          VERSION="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
+          VERSION="${{ github.event.inputs.tag }}"
+          if [ -z "$VERSION" ]; then VERSION="$GITHUB_REF_NAME"; fi
           mkdir -p release-out
           APK_SRC=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           APK_DEST="release-out/AeroGallery-${VERSION}-arm64-v8a-signed.apk"
