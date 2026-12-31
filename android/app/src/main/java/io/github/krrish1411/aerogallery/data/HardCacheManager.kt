@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Strict L2 disk LRU hard cache cap manager (25 MB – 1024 MB, default 100 MB).
@@ -26,14 +27,18 @@ class HardCacheManager(
     private val appContext = context.applicationContext
     private val fastPrefs = appContext.getSharedPreferences(FAST_PREFS_NAME, Context.MODE_PRIVATE)
     private val thumbCacheDir = File(appContext.cacheDir, "aero_thumbs").apply { mkdirs() }
+    private val crispCacheDir = File(appContext.cacheDir, "aero_crisp").apply { mkdirs() }
     private val shareTmpDir = File(appContext.cacheDir, "share_tmp").apply { mkdirs() }
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val evicting = AtomicBoolean(false)
+    private val crispWrites = AtomicInteger(0)
 
     private val _usageBytes = MutableStateFlow(0L)
     val usageBytes: StateFlow<Long> = _usageBytes.asStateFlow()
 
     fun getThumbCacheDir(): File = thumbCacheDir.apply { mkdirs() }
+
+    fun getCrispCacheDir(): File = crispCacheDir.apply { mkdirs() }
 
     /** Main-thread-safe cap lookup used during Coil ImageLoader initialization (no runBlocking). */
     fun getFastCacheCapMb(): Int = fastPrefs.getInt(KEY_CACHE_CAP_MB, 100).coerceIn(25, 1024)
@@ -58,8 +63,33 @@ class HardCacheManager(
         }
     }
 
+    fun onCrispThumbWritten() {
+        if (crispWrites.incrementAndGet() % 40 == 0) {
+            ioScope.launch { trimCrispLruIfNeeded() }
+        }
+    }
+
+    fun trimCrispLruIfNeeded(maxBytes: Long = 55L * 1024L * 1024L) {
+        val dir = crispCacheDir
+        if (!dir.exists()) return
+        val files = dir.listFiles()?.filter { it.isFile } ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= maxBytes) return
+        val target = (maxBytes * 80L) / 100L
+        for (file in files.sortedBy { it.lastModified() }) {
+            if (total <= target) break
+            val len = file.length()
+            if (file.delete()) total -= len
+        }
+        _usageBytes.value = computeDirectorySize(thumbCacheDir) +
+            total.coerceAtLeast(0L) +
+            computeDirectorySize(shareTmpDir)
+    }
+
     suspend fun refreshUsage() = withContext(Dispatchers.IO) {
-        val total = computeDirectorySize(thumbCacheDir) + computeDirectorySize(shareTmpDir)
+        val total = computeDirectorySize(thumbCacheDir) +
+            computeDirectorySize(crispCacheDir) +
+            computeDirectorySize(shareTmpDir)
         _usageBytes.value = total
     }
 
@@ -90,13 +120,16 @@ class HardCacheManager(
     }
 
     suspend fun purgeAllCache(): Long = withContext(Dispatchers.IO) {
-        val before = computeDirectorySize(thumbCacheDir) + computeDirectorySize(shareTmpDir)
+        val before = computeDirectorySize(thumbCacheDir) +
+            computeDirectorySize(crispCacheDir) +
+            computeDirectorySize(shareTmpDir)
         runCatching {
             val loader = coil3.SingletonImageLoader.get(appContext)
             loader.memoryCache?.clear()
             loader.diskCache?.clear()
         }
         clearDirectory(thumbCacheDir)
+        clearDirectory(crispCacheDir)
         clearDirectory(shareTmpDir)
         _usageBytes.value = 0L
         before

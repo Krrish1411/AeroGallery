@@ -3,6 +3,7 @@ package io.github.krrish1411.aerogallery.data
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import io.github.krrish1411.aerogallery.bridge.LocalThumbFetcher
+import io.github.krrish1411.aerogallery.bridge.ThumbTier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -55,7 +56,7 @@ class BackgroundThumbPrewarmer(
     fun startWarmup(
         scope: CoroutineScope,
         items: List<MediaItem>,
-        thumbSizePx: Int = 200,
+        @Suppress("UNUSED_PARAMETER") thumbSizePx: Int = ThumbTier.MICRO_144.px,
     ) {
         warmupJob?.cancel()
         if (items.isEmpty()) {
@@ -68,7 +69,7 @@ class BackgroundThumbPrewarmer(
                 legacyCleaned = true
                 val dir = cacheManager.getThumbCacheDir()
                 dir.listFiles()?.forEach { f ->
-                    if (f.isFile && f.name.startsWith("t_") && !f.name.endsWith("_sq256.webp")) {
+                    if (f.isFile && f.name.startsWith("t_") && !f.name.endsWith("_m144.webp")) {
                         f.delete()
                     }
                 }
@@ -80,7 +81,7 @@ class BackgroundThumbPrewarmer(
             var alreadyCached = 0
             for (item in items) {
                 if (!isActive) return@launch
-                val existing = LocalThumbFetcher.cacheFileFor(cacheManager, item, thumbSizePx)
+                val existing = LocalThumbFetcher.cacheFileFor(cacheManager, item, ThumbTier.MICRO_144)
                 if (existing.exists() && existing.length() > 0L) {
                     alreadyCached++
                 } else {
@@ -119,7 +120,7 @@ class BackgroundThumbPrewarmer(
                         context = appContext,
                         cacheManager = cacheManager,
                         item = item,
-                        sizePx = thumbSizePx,
+                        tier = ThumbTier.MICRO_144,
                     )
                     done++
                     processedSinceEmit++

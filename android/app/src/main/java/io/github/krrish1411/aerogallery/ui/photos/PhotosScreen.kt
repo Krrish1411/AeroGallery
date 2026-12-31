@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import io.github.krrish1411.aerogallery.AeroGalleryApp
+import io.github.krrish1411.aerogallery.bridge.ThumbTier
 import io.github.krrish1411.aerogallery.data.MediaFilter
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.MediaSortOrder
@@ -167,10 +168,10 @@ fun PhotosScreen(
                 val entries = snapshot.entries
                 if (entries.isEmpty()) return@collect
                 val loader = SingletonImageLoader.get(context)
-                val end = (firstIdx + 28).coerceAtMost(entries.lastIndex)
+                val end = (firstIdx + 18).coerceAtMost(entries.lastIndex)
                 for (i in firstIdx.coerceAtLeast(0)..end) {
                     val tile = entries.getOrNull(i) as? TimelineEntry.MediaTile ?: continue
-                    loader.enqueue(buildLocalThumbRequest(context, tile.item, thumbSizePx, cacheOnly = false))
+                    loader.enqueue(buildLocalThumbRequest(context, tile.item, ThumbTier.CRISP_384.px, false, ThumbTier.CRISP_384))
                 }
             }
     }

@@ -12,6 +12,7 @@ import coil3.request.bitmapConfig
 import coil3.request.crossfade
 import coil3.size.Precision
 import io.github.krrish1411.aerogallery.bridge.LocalThumbKey
+import io.github.krrish1411.aerogallery.bridge.ThumbTier
 import io.github.krrish1411.aerogallery.data.MediaItem
 
 /**
@@ -41,43 +42,49 @@ fun rememberThumbRequest(
 fun buildLocalThumbRequest(
     context: Context,
     item: MediaItem,
-    sizePx: Int,
+    sizePx: Int = ThumbTier.MICRO_144.px,
     cacheOnly: Boolean = false,
+    tier: ThumbTier = ThumbTier.MICRO_144,
 ): ImageRequest {
     val key = LocalThumbKey(
         id = item.id,
         uri = item.contentUri,
         dateModifiedSec = item.dateModifiedSec,
         isVideo = item.isVideo,
+        tier = tier,
         sizePx = sizePx,
         cacheOnly = cacheOnly,
     )
-    return ImageRequest.Builder(context)
+    val builder = ImageRequest.Builder(context)
         .data(key)
-        .size(sizePx)
+        .size(tier.px)
         .precision(Precision.INEXACT)
-        .memoryCacheKey("lt_${item.id}_${item.dateModifiedSec}_sq256")
+        .memoryCacheKey("lt_${item.id}_${item.dateModifiedSec}_${tier.prefix}")
         .memoryCachePolicy(CachePolicy.ENABLED)
-        .diskCachePolicy(CachePolicy.DISABLED) // L2 WebP disk cache is handled directly by LocalThumbFetcher
+        .diskCachePolicy(CachePolicy.DISABLED)
         .crossfade(false)
-        .build()
+    if (tier == ThumbTier.CRISP_384) {
+        builder.placeholderMemoryCacheKey("lt_${item.id}_${item.dateModifiedSec}_${ThumbTier.MICRO_144.prefix}")
+    }
+    return builder.build()
 }
 
 @Composable
 fun rememberLocalThumbRequest(
     item: MediaItem,
-    sizePx: Int = 256,
+    sizePx: Int = ThumbTier.MICRO_144.px,
     cacheOnly: Boolean = false,
+    tier: ThumbTier = ThumbTier.MICRO_144,
 ): ImageRequest {
     val context = LocalContext.current
-    return remember(item.id, item.dateModifiedSec, sizePx, cacheOnly) {
-        buildLocalThumbRequest(context, item, sizePx, cacheOnly)
+    return remember(item.id, item.dateModifiedSec, sizePx, cacheOnly, tier) {
+        buildLocalThumbRequest(context, item, sizePx, cacheOnly, tier)
     }
 }
 
 /**
  * High-resolution fullscreen request (up to 4096px, ARGB_8888, Precision.EXACT).
- * Displays the already-cached sq256 thumbnail immediately as a 0ms RAM placeholder.
+ * Displays the crisp 384px RAM thumbnail immediately as a 0ms placeholder.
  */
 @Composable
 fun rememberFullResPhotoRequest(item: MediaItem): ImageRequest {
@@ -88,7 +95,7 @@ fun rememberFullResPhotoRequest(item: MediaItem): ImageRequest {
             .data(item.contentUri)
             .bitmapConfig(Bitmap.Config.ARGB_8888)
             .precision(Precision.EXACT)
-            .placeholderMemoryCacheKey("lt_${item.id}_${item.dateModifiedSec}_sq256")
+            .placeholderMemoryCacheKey("lt_${item.id}_${item.dateModifiedSec}_${ThumbTier.CRISP_384.prefix}")
             .memoryCacheKey("full_${item.id}_${item.dateModifiedSec}")
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.DISABLED)

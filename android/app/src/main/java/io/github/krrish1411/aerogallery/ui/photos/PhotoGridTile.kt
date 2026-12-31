@@ -32,7 +32,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,12 +45,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import io.github.krrish1411.aerogallery.bridge.ThumbTier
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.formatDuration
 import io.github.krrish1411.aerogallery.ui.components.rememberLocalThumbRequest
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
+import kotlinx.coroutines.delay
 
 /**
  * Allocation-free borderless photo-first grid tile.
@@ -96,7 +102,21 @@ fun PhotoGridTile(
         }
 
         Box(modifier = innerModifier) {
-            val thumbRequest = rememberLocalThumbRequest(item, thumbSizePx, cacheOnly)
+            var useCrispTier by remember(item.id, item.dateModifiedSec) { mutableStateOf(false) }
+            LaunchedEffect(item.id, item.dateModifiedSec, cacheOnly) {
+                if (cacheOnly) {
+                    useCrispTier = false
+                } else {
+                    delay(45L)
+                    useCrispTier = true
+                }
+            }
+            val thumbRequest = rememberLocalThumbRequest(
+                item = item,
+                sizePx = if (useCrispTier) ThumbTier.CRISP_384.px else ThumbTier.MICRO_144.px,
+                cacheOnly = cacheOnly && !useCrispTier,
+                tier = if (useCrispTier) ThumbTier.CRISP_384 else ThumbTier.MICRO_144,
+            )
             AsyncImage(
                 model = thumbRequest,
                 contentDescription = item.displayName,
