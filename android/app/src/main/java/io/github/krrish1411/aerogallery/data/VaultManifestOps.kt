@@ -9,12 +9,17 @@ import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 internal object VaultManifestOps {
 
     private const val NONCE_LEN = 24
     private const val CHUNK_SIZE = 256 * 1024
     private const val ENTRY_META_CHUNK_INDEX: Long = Long.MAX_VALUE
+    private val manifestLock = ReentrantLock()
+
+    inline fun <T> withManifestLock(block: () -> T): T = manifestLock.withLock(block)
 
     fun manifestFile(vaultRoot: File, isDecoy: Boolean): File =
         File(vaultRoot, if (isDecoy) "manifest_1.avlt" else "manifest_0.avlt")
@@ -105,9 +110,8 @@ internal object VaultManifestOps {
         val uuid = UUID.randomUUID().toString()
         val encDir = File(blobsDir, uuid)
         return try {
-            val manifestResult = listEntriesResult(vaultRoot, localKey, isDecoy)
-            if (manifestResult is VaultManifestResult.Corrupt) return null
-            val currentEntries = (manifestResult as VaultManifestResult.Ok).entries.toMutableList()
+            val preCheck = withManifestLock { listEntriesResult(vaultRoot, localKey, isDecoy) }
+            if (preCheck is VaultManifestResult.Corrupt) return null
             blobsDir.mkdirs()
             encDir.mkdirs()
 
@@ -161,8 +165,20 @@ internal object VaultManifestOps {
             metaPlain.fill(0)
             File(encDir, "entry.json").writeBytes(metaCt)
 
-            currentEntries.add(0, entry)
-            saveManifestList(vaultRoot, localKey, isDecoy, currentEntries, rng)
+            val committed = withManifestLock {
+                when (val fresh = listEntriesResult(vaultRoot, localKey, isDecoy)) {
+                    is VaultManifestResult.Corrupt -> false
+                    is VaultManifestResult.Ok -> {
+                        val updated = listOf(entry) + fresh.entries
+                        saveManifestList(vaultRoot, localKey, isDecoy, updated, rng)
+                        true
+                    }
+                }
+            }
+            if (!committed) {
+                encDir.deleteRecursively()
+                return null
+            }
             entry
         } catch (_: Exception) {
             encDir.deleteRecursively()

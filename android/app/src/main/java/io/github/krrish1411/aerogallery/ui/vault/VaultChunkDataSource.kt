@@ -56,8 +56,9 @@ class VaultChunkDataSource(
         if (bytesRemaining <= 0L) return C.RESULT_END_OF_INPUT
 
         val chunkIndex = position / chunkSize.toLong()
+        if (chunkIndex >= entry.chunkCount.toLong()) return C.RESULT_END_OF_INPUT
         val inChunkOffset = (position % chunkSize.toLong()).toInt()
-        val chunk = ensureChunkLoaded(chunkIndex) ?: return C.RESULT_END_OF_INPUT
+        val chunk = ensureChunkLoaded(chunkIndex)
         if (inChunkOffset >= chunk.size) return C.RESULT_END_OF_INPUT
 
         val toCopy = minOf(length.toLong(), bytesRemaining, (chunk.size - inChunkOffset).toLong()).toInt()
@@ -79,9 +80,10 @@ class VaultChunkDataSource(
         }
     }
 
-    private fun ensureChunkLoaded(chunkIndex: Long): ByteArray? {
-        if (chunkIndex == cachedChunkIndex && cachedBytes != null) {
-            return cachedBytes
+    private fun ensureChunkLoaded(chunkIndex: Long): ByteArray {
+        val existing = cachedBytes
+        if (chunkIndex == cachedChunkIndex && existing != null) {
+            return existing
         }
         clearCachedChunk()
         return try {
@@ -95,8 +97,8 @@ class VaultChunkDataSource(
             cachedChunkIndex = chunkIndex
             cachedBytes = decrypted
             decrypted
-        } catch (_: Exception) {
-            null
+        } catch (e: Exception) {
+            throw IOException("Failed to decrypt vault chunk $chunkIndex", e)
         }
     }
 

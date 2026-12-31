@@ -45,7 +45,14 @@ class VaultRepository(private val context: Context) {
         ensureNoMedia()
     }
 
-    fun isConfigured(): Boolean = headerFile.exists()
+    fun isConfigured(): Boolean = headerFile.exists() || File(vaultRoot, "${headerFile.name}.bak").exists()
+
+    private fun readHeaderJson(): JSONObject? {
+        val primary = if (headerFile.exists()) runCatching { JSONObject(headerFile.readText()) }.getOrNull() else null
+        if (primary != null && primary.optString("magic") == "AGV2") return primary
+        val bak = File(vaultRoot, "${headerFile.name}.bak")
+        return if (bak.exists()) runCatching { JSONObject(bak.readText()) }.getOrNull()?.takeIf { it.optString("magic") == "AGV2" } else null
+    }
 
     fun getEntryBlobDirPath(uuid: String): String = File(blobsDir, uuid).absolutePath
 
@@ -85,8 +92,7 @@ class VaultRepository(private val context: Context) {
     }
 
     suspend fun unlockWithSecret(secret: String): Pair<Boolean, ByteArray>? = withContext(Dispatchers.IO) {
-        if (!headerFile.exists()) return@withContext null
-        val hdr = runCatching { JSONObject(headerFile.readText()) }.getOrNull() ?: return@withContext null
+        val hdr = readHeaderJson() ?: return@withContext null
         val slots = hdr.optJSONArray("slots") ?: return@withContext null
         val rawBytes = secret.toByteArray(Charsets.UTF_8)
         val normRec = VaultCryptoBridge.normalizeVaultRecoveryKey(secret).toByteArray(Charsets.UTF_8)
@@ -114,14 +120,14 @@ class VaultRepository(private val context: Context) {
     }
 
     suspend fun changePin(currentPin: String, newPin: String, isDecoy: Boolean): Boolean = withContext(Dispatchers.IO) {
-        if (!headerFile.exists() || newPin.length < 6) return@withContext false
+        if (!isConfigured() || newPin.length < 6) return@withContext false
         val unlocked = unlockWithSecret(currentPin) ?: return@withContext false
         if (unlocked.first != isDecoy) {
             unlocked.second.fill(0)
             return@withContext false
         }
         val slotIdx = if (isDecoy) 1 else 0
-        val hdr = runCatching { JSONObject(headerFile.readText()) }.getOrNull() ?: run {
+        val hdr = readHeaderJson() ?: run {
             unlocked.second.fill(0)
             return@withContext false
         }
@@ -209,39 +215,58 @@ class VaultRepository(private val context: Context) {
 
     suspend fun deleteEntry(entry: VaultEntry, masterKey: ByteArray, isDecoy: Boolean): Boolean = withContext(Dispatchers.IO) {
         runCatching {
+            val removed = VaultManifestOps.withManifestLock {
+                when (val res = VaultManifestOps.listEntriesResult(vaultRoot, masterKey, isDecoy)) {
+                    is VaultManifestResult.Corrupt -> false
+                    is VaultManifestResult.Ok -> {
+                        val remaining = res.entries.filterNot { it.uuid == entry.uuid }
+                        VaultManifestOps.saveManifestList(vaultRoot, masterKey, isDecoy, remaining, rng)
+                        true
+                    }
+                }
+            }
+            if (!removed) return@withContext false
             val encDir = File(blobsDir, entry.uuid)
             encDir.walkBottomUp().forEach { f ->
                 if (f.isFile) VaultStorageHelpers.secureOverwriteFile(f, rng)
                 f.delete()
             }
-            val remaining = listEntries(masterKey, isDecoy).filterNot { it.uuid == entry.uuid }
-            VaultManifestOps.saveManifestList(vaultRoot, masterKey, isDecoy, remaining, rng)
             true
         }.getOrDefault(false)
     }
 
     suspend fun wipeVault(isDecoy: Boolean = false, masterKey: ByteArray = ByteArray(0)) = withContext(Dispatchers.IO) {
         if (isDecoy) {
-            val entries = if (masterKey.isNotEmpty()) listEntries(masterKey, isDecoy = true) else emptyList()
+            val entries = VaultManifestOps.withManifestLock {
+                val res = if (masterKey.isNotEmpty()) {
+                    VaultManifestOps.listEntriesResult(vaultRoot, masterKey, isDecoy = true)
+                } else {
+                    VaultManifestResult.Ok(emptyList())
+                }
+                val list = if (res is VaultManifestResult.Ok) res.entries else emptyList()
+                val m1 = VaultManifestOps.manifestFile(vaultRoot, isDecoy = true)
+                val m1Bak = File(vaultRoot, "${m1.name}.bak")
+                if (m1.exists()) { VaultStorageHelpers.secureOverwriteFile(m1, rng); m1.delete() }
+                if (m1Bak.exists()) { VaultStorageHelpers.secureOverwriteFile(m1Bak, rng); m1Bak.delete() }
+                if (masterKey.isNotEmpty() && masterKey.any { it != 0.toByte() }) {
+                    VaultManifestOps.saveManifestList(vaultRoot, masterKey, isDecoy = true, emptyList(), rng)
+                }
+                list
+            }
             entries.forEach { entry ->
                 File(blobsDir, entry.uuid).walkBottomUp().forEach { f ->
                     if (f.isFile) VaultStorageHelpers.secureOverwriteFile(f, rng)
                     f.delete()
                 }
             }
-            val m1 = VaultManifestOps.manifestFile(vaultRoot, isDecoy = true)
-            val m1Bak = File(vaultRoot, "${m1.name}.bak")
-            if (m1.exists()) { VaultStorageHelpers.secureOverwriteFile(m1, rng); m1.delete() }
-            if (m1Bak.exists()) { VaultStorageHelpers.secureOverwriteFile(m1Bak, rng); m1Bak.delete() }
-            if (masterKey.isNotEmpty() && masterKey.any { it != 0.toByte() }) {
-                VaultManifestOps.saveManifestList(vaultRoot, masterKey, isDecoy = true, emptyList(), rng)
-            }
         } else {
-            vaultRoot.walkBottomUp().forEach { file ->
-                if (file.isFile && file.name != ".nomedia") VaultStorageHelpers.secureOverwriteFile(file, rng)
-                if (file != vaultRoot) file.delete()
+            VaultManifestOps.withManifestLock {
+                vaultRoot.walkBottomUp().forEach { file ->
+                    if (file.isFile && file.name != ".nomedia") VaultStorageHelpers.secureOverwriteFile(file, rng)
+                    if (file != vaultRoot) file.delete()
+                }
+                ensureNoMedia()
             }
-            ensureNoMedia()
         }
     }
 

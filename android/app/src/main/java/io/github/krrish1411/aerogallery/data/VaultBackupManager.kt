@@ -48,7 +48,7 @@ object VaultBackupManager {
 
     suspend fun restoreEncryptedBackup(context: Context, sourceUri: Uri): Boolean = withContext(Dispatchers.IO) {
         val vaultRoot = File(context.filesDir, ".avlt")
-        val stagingDir = File(context.cacheDir, "vault_restore_${System.currentTimeMillis()}").apply { mkdirs() }
+        val stagingDir = File(context.filesDir, ".avlt.staging_${System.currentTimeMillis()}").apply { mkdirs() }
         val prevDir = File(context.filesDir, ".avlt.prev")
         try {
             val stagingCanonical = stagingDir.canonicalPath
@@ -113,13 +113,27 @@ object VaultBackupManager {
         }
     }
 
+    fun recoverInterruptedRestore(context: Context) {
+        val vaultRoot = File(context.filesDir, ".avlt")
+        val prevDir = File(context.filesDir, ".avlt.prev")
+        if (!vaultRoot.exists() && prevDir.exists()) {
+            prevDir.renameTo(vaultRoot)
+        } else if (vaultRoot.exists() && prevDir.exists()) {
+            prevDir.deleteRecursively()
+        }
+        context.filesDir.listFiles { f -> f.isDirectory && f.name.startsWith(".avlt.staging_") }
+            ?.forEach { it.deleteRecursively() }
+    }
+
     private fun isValidStagedVault(stagingDir: File): Boolean {
         val hdrFile = File(stagingDir, "vault.hdr")
         val manifest0 = File(stagingDir, "manifest_0.avlt")
         if (!hdrFile.exists() || !manifest0.exists()) return false
         return runCatching {
             val hdr = JSONObject(hdrFile.readText())
-            hdr.optString("magic") == "AGV2" && (hdr.optJSONArray("slots")?.length() ?: 0) >= 1
+            val m0 = JSONObject(manifest0.readText())
+            val manifestValid = m0.optString("nonce").isNotBlank() && m0.optString("ct").isNotBlank()
+            hdr.optString("magic") == "AGV2" && (hdr.optJSONArray("slots")?.length() ?: 0) >= 1 && manifestValid
         }.getOrDefault(false)
     }
 }
