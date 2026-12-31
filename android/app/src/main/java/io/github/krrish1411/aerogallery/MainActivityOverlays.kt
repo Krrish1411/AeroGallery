@@ -125,7 +125,7 @@ fun MainActivityOverlays(
                 masterKey = activeVaultKey,
                 isDecoySession = vaultRoute == "open_decoy",
                 pendingImports = pendingVaultImports,
-                onPendingVaultImportsConsumed = onPendingVaultImportsConsumed,
+                onPendingImportsConsumed = onPendingVaultImportsConsumed,
                 onLockAndExit = {
                     activeVaultKey.fill(0)
                     onVaultKeyChange(null)
