@@ -37,6 +37,7 @@ import io.github.krrish1411.aerogallery.ui.components.AeroBottomBar
 import io.github.krrish1411.aerogallery.ui.components.AeroTab
 import io.github.krrish1411.aerogallery.ui.components.UpdateNoticeModal
 import io.github.krrish1411.aerogallery.ui.editor.EditorPhotoPickerSheet
+import io.github.krrish1411.aerogallery.ui.photos.AddToAlbumDialog
 import io.github.krrish1411.aerogallery.ui.photos.PhotosScreen
 import io.github.krrish1411.aerogallery.ui.settings.SettingsScreen
 import io.github.krrish1411.aerogallery.ui.tools.ToolsScreen
@@ -69,6 +70,8 @@ fun AeroGalleryTabsScaffold(
     onOpenProEditor: () -> Unit,
     onOpenTool: (String) -> Unit,
     onOpenVault: () -> Unit,
+    onMarkOpenedFromAlbums: () -> Unit = {},
+    onClearFolderAndReturn: () -> Unit = { onActiveFolderChange(null); onActiveVirtualAlbumChange(null) },
 ) {
     val context = LocalContext.current
     val peopleInstalled by app.peopleAddonManager.installed.collectAsState()
@@ -80,6 +83,7 @@ fun AeroGalleryTabsScaffold(
     var updateModalPayload by remember { mutableStateOf<AppStatusPayload?>(null) }
     var albumIdForAddPicker by remember { mutableStateOf<Long?>(null) }
     var pendingPhotoFilter by remember { mutableStateOf<MediaFilter?>(null) }
+    var pendingAlbumAddItems by remember { mutableStateOf<List<MediaItem>?>(null) }
 
     val favoritesCount = remember(allMedia) { allMedia.count { it.isFavorite } }
     val videosCount = remember(allMedia) { allMedia.count { it.isVideo } }
@@ -125,10 +129,7 @@ fun AeroGalleryTabsScaffold(
                     bottomContentPadding = 104.dp,
                     externalFilter = pendingPhotoFilter,
                     onExternalFilterConsumed = { pendingPhotoFilter = null },
-                    onClearFolder = {
-                        onActiveFolderChange(null)
-                        onActiveVirtualAlbumChange(null)
-                    },
+                    onClearFolder = onClearFolderAndReturn,
                     onColumnsChange = { cols -> scope.launch { app.preferences.setGridColumns(cols) } },
                     onOpenMedia = onOpenMedia,
                     onShareSelected = onShareSelected,
@@ -142,6 +143,8 @@ fun AeroGalleryTabsScaffold(
                             snackbarHostState.showSnackbar("Moved $moved item(s) to Recycle Bin")
                         }
                     },
+                    onAddSelectedToAlbum = { pendingAlbumAddItems = it },
+                    onMoveSelectedToVault = { onOpenVault() },
                 )
 
                 AeroTab.ALBUMS -> AlbumsScreen(
@@ -151,6 +154,7 @@ fun AeroGalleryTabsScaffold(
                     onDeleteVirtualAlbum = { id -> scope.launch { app.mediaRepository.deleteVirtualAlbum(id) } },
                     onVaultPlaceholderClick = onOpenVault,
                     onFolderClick = { folder ->
+                        onMarkOpenedFromAlbums()
                         onActiveVirtualAlbumChange(null)
                         onActiveFolderChange(folder)
                         onTabChange(AeroTab.PHOTOS)
@@ -163,6 +167,7 @@ fun AeroGalleryTabsScaffold(
                         }
                     },
                     onOpenVirtualAlbum = { album ->
+                        onMarkOpenedFromAlbums()
                         onActiveFolderChange(null)
                         onActiveVirtualAlbumChange(album)
                         onTabChange(AeroTab.PHOTOS)
@@ -287,6 +292,29 @@ fun AeroGalleryTabsScaffold(
             currentRoute = activeTab.route,
             onNavigate = onTabChange,
             modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+
+    pendingAlbumAddItems?.let { itemsToAdd ->
+        AddToAlbumDialog(
+            selectedCount = itemsToAdd.size,
+            albums = virtualAlbums,
+            onPickAlbum = { album ->
+                pendingAlbumAddItems = null
+                scope.launch {
+                    itemsToAdd.forEach { app.database.dao().addItemToAlbum(VirtualAlbumItemEntity(album.id, it.id)) }
+                    snackbarHostState.showSnackbar("Added ${itemsToAdd.size} item(s) to ${album.name}")
+                }
+            },
+            onCreateAndAdd = { newName ->
+                pendingAlbumAddItems = null
+                scope.launch {
+                    val id = app.database.dao().insertVirtualAlbum(VirtualAlbumEntity(name = newName))
+                    itemsToAdd.forEach { app.database.dao().addItemToAlbum(VirtualAlbumItemEntity(id, it.id)) }
+                    snackbarHostState.showSnackbar("Added ${itemsToAdd.size} item(s) to $newName")
+                }
+            },
+            onDismiss = { pendingAlbumAddItems = null },
         )
     }
 

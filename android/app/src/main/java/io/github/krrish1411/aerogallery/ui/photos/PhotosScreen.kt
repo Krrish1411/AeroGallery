@@ -1,6 +1,8 @@
 package io.github.krrish1411.aerogallery.ui.photos
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -48,6 +51,7 @@ import coil3.SingletonImageLoader
 import io.github.krrish1411.aerogallery.AeroGalleryApp
 import io.github.krrish1411.aerogallery.data.MediaFilter
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.data.MediaSortOrder
 import io.github.krrish1411.aerogallery.data.WarmupProgress
 import io.github.krrish1411.aerogallery.ui.components.buildLocalThumbRequest
 import io.github.krrish1411.aerogallery.ui.theme.Aero
@@ -79,6 +83,8 @@ fun PhotosScreen(
     onShareSelected: (List<MediaItem>) -> Unit,
     onFavoriteSelected: (List<MediaItem>) -> Unit,
     onDeleteSelected: (List<MediaItem>) -> Unit,
+    onAddSelectedToAlbum: (List<MediaItem>) -> Unit = {},
+    onMoveSelectedToVault: (List<MediaItem>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
@@ -90,6 +96,7 @@ fun PhotosScreen(
     val prewarmer = (context.applicationContext as? AeroGalleryApp)?.thumbPrewarmer
 
     var activeFilter by remember { mutableStateOf(MediaFilter.ALL) }
+    var sortOrder by remember { mutableStateOf(MediaSortOrder.NEWEST) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -108,10 +115,15 @@ fun PhotosScreen(
     }
 
     var snapshot by remember { mutableStateOf(TimelineSnapshot.Empty) }
-    LaunchedEffect(media, activeFilter, searchQuery) {
+    LaunchedEffect(media, activeFilter, searchQuery, sortOrder) {
         snapshot = withContext(Dispatchers.Default) {
-            buildTimelineSnapshot(media, activeFilter, searchQuery)
+            buildTimelineSnapshot(media, activeFilter, searchQuery, sortOrder)
         }
+    }
+    val gridScale = remember { Animatable(1f) }
+    LaunchedEffect(gridColumns) {
+        gridScale.snapTo(0.97f)
+        gridScale.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 450f))
     }
 
     val inSelection = selectedIds.isNotEmpty()
@@ -193,10 +205,18 @@ fun PhotosScreen(
                 state = gridState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer { scaleX = gridScale.value; scaleY = gridScale.value }
                     .gridPinchZoom(gridColumns) { nextCols ->
                         onColumnsChange(nextCols)
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    },
+                    }
+                    .dragMultiSelect(
+                        gridState = gridState,
+                        entries = snapshot.entries,
+                        enabled = inSelection,
+                        onDragSelectRange = { rangeIds -> selectedIds = selectedIds + rangeIds },
+                        onHapticTick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                    ),
                 contentPadding = PaddingValues(
                     start = AeroTokens.GridGap,
                     end = AeroTokens.GridGap,
@@ -261,6 +281,7 @@ fun PhotosScreen(
                                     }
                                 },
                                 onLongClick = { selectedIds = selectedIds + item.id },
+                                modifier = Modifier.animateItem(),
                             )
                         }
                     }
@@ -282,12 +303,14 @@ fun PhotosScreen(
             activeFolderName = activeFolderName,
             itemCount = snapshot.filteredMedia.size,
             activeFilter = activeFilter,
+            sortOrder = sortOrder,
             inSelection = inSelection,
             selectedCount = selectedIds.size,
             searchOpen = searchOpen,
             searchQuery = searchQuery,
             hasActiveFilter = activeFilter != MediaFilter.ALL,
             onFilterChange = { activeFilter = it },
+            onSortOrderChange = { sortOrder = it },
             onClearSelection = { selectedIds = emptySet() },
             onClearFolder = onClearFolder,
             onToggleSearch = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" },
@@ -305,6 +328,8 @@ fun PhotosScreen(
                 onShare = { onShareSelected(selectedItems) },
                 onFavorite = { onFavoriteSelected(selectedItems); selectedIds = emptySet() },
                 onDelete = { onDeleteSelected(selectedItems); selectedIds = emptySet() },
+                onAddToAlbum = { onAddSelectedToAlbum(selectedItems); selectedIds = emptySet() },
+                onMoveToVault = { onMoveSelectedToVault(selectedItems); selectedIds = emptySet() },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomContentPadding + navBottom),
             )
         }

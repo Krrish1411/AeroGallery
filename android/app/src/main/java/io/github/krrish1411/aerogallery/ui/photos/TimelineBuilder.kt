@@ -3,6 +3,7 @@ package io.github.krrish1411.aerogallery.ui.photos
 import androidx.compose.runtime.Immutable
 import io.github.krrish1411.aerogallery.data.MediaFilter
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.data.MediaSortOrder
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -78,6 +79,7 @@ fun buildTimelineSnapshot(
     media: List<MediaItem>,
     filter: MediaFilter,
     query: String,
+    sortOrder: MediaSortOrder = MediaSortOrder.NEWEST,
 ): TimelineSnapshot {
     if (media.isEmpty()) return TimelineSnapshot.Empty
 
@@ -99,11 +101,38 @@ fun buildTimelineSnapshot(
 
     if (filtered.isEmpty()) return TimelineSnapshot.Empty
 
+    if (sortOrder == MediaSortOrder.LARGEST) {
+        val sortedLargest = filtered.sortedByDescending { it.sizeBytes }
+        val entries = ArrayList<TimelineEntry>(sortedLargest.size + 1)
+        val mediaIndexToEntry = IntArray(sortedLargest.size)
+        entries.add(
+            TimelineEntry.DayHeader(
+                dayKey = -1L,
+                title = "Largest files",
+                subtitle = "${sortedLargest.size} items",
+                itemIds = sortedLargest.map { it.id },
+            ),
+        )
+        for ((idx, item) in sortedLargest.withIndex()) {
+            mediaIndexToEntry[idx] = entries.size
+            entries.add(TimelineEntry.MediaTile(item = item, mediaIndex = idx))
+        }
+        return TimelineSnapshot(
+            entries = entries,
+            anchors = listOf(ScrubberAnchor(0, "Largest files", "Largest files")),
+            mediaIndexToEntryIndex = mediaIndexToEntry,
+            filteredMedia = sortedLargest,
+        )
+    }
+
     val today = LocalDate.now()
     val yesterday = today.minusDays(1)
-    val groupedByDay = filtered.groupBy { it.epochDay }
-        .entries
-        .sortedByDescending { it.key }
+    val groupedMap = filtered.groupBy { it.epochDay }.entries
+    val groupedByDay = if (sortOrder == MediaSortOrder.OLDEST) {
+        groupedMap.sortedBy { it.key }
+    } else {
+        groupedMap.sortedByDescending { it.key }
+    }
 
     val entries = ArrayList<TimelineEntry>(filtered.size + groupedByDay.size)
     val anchors = ArrayList<ScrubberAnchor>(groupedByDay.size)

@@ -6,9 +6,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,9 +20,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
@@ -184,26 +188,43 @@ fun PhotosSelectionBar(
     onShare: () -> Unit,
     onFavorite: () -> Unit,
     onDelete: () -> Unit,
+    onAddToAlbum: () -> Unit = {},
+    onMoveToVault: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
     Row(
         modifier = modifier
-            .padding(bottom = 16.dp)
+            .padding(bottom = 12.dp, start = 16.dp, end = 16.dp)
             .clip(RoundedCornerShape(AeroTokens.RadiusPill))
             .background(colors.surfaceHigh)
-            .padding(horizontal = 20.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onShare, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Share, contentDescription = "Share", tint = colors.textPrimary)
-        }
-        IconButton(onClick = onFavorite, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.FavoriteBorder, contentDescription = "Favorite", tint = colors.textPrimary)
-        }
-        IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = colors.danger)
-        }
+        SelectionActionItem(Icons.Outlined.Share, "Share", colors.textPrimary, onShare)
+        SelectionActionItem(Icons.Outlined.CreateNewFolder, "Album", colors.textPrimary, onAddToAlbum)
+        SelectionActionItem(Icons.Outlined.FavoriteBorder, "Favorite", colors.textPrimary, onFavorite)
+        SelectionActionItem(Icons.Outlined.Lock, "Vault", colors.accent, onMoveToVault)
+        SelectionActionItem(Icons.Outlined.DeleteOutline, "Delete", colors.danger, onDelete)
+    }
+}
+
+@Composable
+private fun SelectionActionItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
     }
 }

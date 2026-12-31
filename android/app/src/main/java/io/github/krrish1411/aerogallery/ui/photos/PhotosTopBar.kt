@@ -25,15 +25,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.data.MediaFilter
+import io.github.krrish1411.aerogallery.data.MediaSortOrder
 import io.github.krrish1411.aerogallery.data.WarmupProgress
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
@@ -66,12 +74,14 @@ fun PhotosTopBar(
     activeFolderName: String?,
     itemCount: Int = 0,
     activeFilter: MediaFilter = MediaFilter.ALL,
+    sortOrder: MediaSortOrder = MediaSortOrder.NEWEST,
     inSelection: Boolean,
     selectedCount: Int,
     searchOpen: Boolean,
     searchQuery: String,
     hasActiveFilter: Boolean,
     onFilterChange: (MediaFilter) -> Unit = {},
+    onSortOrderChange: (MediaSortOrder) -> Unit = {},
     onClearSelection: () -> Unit,
     onClearFolder: () -> Unit,
     onToggleSearch: () -> Unit,
@@ -83,6 +93,7 @@ fun PhotosTopBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
+    var sortMenuOpen by remember { mutableStateOf(false) }
     val scrimBrush = Brush.verticalGradient(
         colors = listOf(
             colors.bgCanvas.copy(alpha = 0.94f),
@@ -164,6 +175,26 @@ fun PhotosTopBar(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Outlined.Search, contentDescription = "Search", tint = colors.textPrimary, modifier = Modifier.size(20.dp))
+                        }
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.bgSurfaceAlt.copy(alpha = 0.88f))
+                                    .clickable { sortMenuOpen = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = "Sort", tint = if (sortOrder != MediaSortOrder.NEWEST) colors.accent else colors.textPrimary, modifier = Modifier.size(20.dp))
+                            }
+                            DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                                MediaSortOrder.entries.forEach { order ->
+                                    DropdownMenuItem(
+                                        text = { Text(order.label, color = if (order == sortOrder) colors.accent else colors.textPrimary) },
+                                        onClick = { sortMenuOpen = false; onSortOrderChange(order) },
+                                    )
+                                }
+                            }
                         }
                         Box(
                             modifier = Modifier

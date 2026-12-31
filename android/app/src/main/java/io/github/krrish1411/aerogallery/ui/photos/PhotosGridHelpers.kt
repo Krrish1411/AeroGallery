@@ -4,10 +4,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,12 +17,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Google Photos-style daily timeline header row with inline Select/Deselect toggle.
@@ -100,5 +105,68 @@ internal fun Modifier.gridPinchZoom(
             }
         } while (event.changes.any { it.pressed })
         zoomAccumulator = 1f
+    }
+}
+
+/**
+ * Google Photos-style drag-to-multi-select modifier.
+ * Active only when already in selection mode so normal 1-finger scrolling is unaffected.
+ */
+internal fun Modifier.dragMultiSelect(
+    gridState: LazyGridState,
+    entries: List<TimelineEntry>,
+    enabled: Boolean,
+    onDragSelectRange: (Set<Long>) -> Unit,
+    onHapticTick: () -> Unit,
+): Modifier = if (!enabled) {
+    this
+} else {
+    pointerInput(gridState, entries) {
+        fun hitTestIndex(pos: Offset): Int? {
+            val item = gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                pos.x >= info.offset.x &&
+                    pos.x <= info.offset.x + info.size.width &&
+                    pos.y >= info.offset.y &&
+                    pos.y <= info.offset.y + info.size.height
+            } ?: return null
+            return item.index.takeIf { it in entries.indices }
+        }
+
+        var anchorIndex: Int? = null
+        var lastHitIndex: Int? = null
+
+        detectDragGestures(
+            onDragStart = { start ->
+                val hit = hitTestIndex(start)
+                anchorIndex = hit
+                lastHitIndex = hit
+            },
+            onDragEnd = {
+                anchorIndex = null
+                lastHitIndex = null
+            },
+            onDragCancel = {
+                anchorIndex = null
+                lastHitIndex = null
+            },
+            onDrag = { change, _ ->
+                val startIdx = anchorIndex ?: return@detectDragGestures
+                val currentIdx = hitTestIndex(change.position) ?: return@detectDragGestures
+                if (currentIdx != lastHitIndex) {
+                    lastHitIndex = currentIdx
+                    val lo = min(startIdx, currentIdx)
+                    val hi = max(startIdx, currentIdx)
+                    val ids = HashSet<Long>()
+                    for (i in lo..hi) {
+                        val tile = entries.getOrNull(i) as? TimelineEntry.MediaTile ?: continue
+                        ids.add(tile.item.id)
+                    }
+                    if (ids.isNotEmpty()) {
+                        onHapticTick()
+                        onDragSelectRange(ids)
+                    }
+                }
+            },
+        )
     }
 }

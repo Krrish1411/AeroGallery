@@ -72,6 +72,12 @@ enum class MediaFilter(val label: String) {
     JXL("JXL"),
 }
 
+enum class MediaSortOrder(val label: String) {
+    NEWEST("Newest first"),
+    OLDEST("Oldest first"),
+    LARGEST("Largest first"),
+}
+
 fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 B"
     val kb = bytes / 1024.0

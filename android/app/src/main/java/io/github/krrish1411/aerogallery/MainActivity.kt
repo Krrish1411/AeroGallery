@@ -111,6 +111,7 @@ private fun AeroGalleryRoot(
     var activeToolRoute by remember { mutableStateOf<String?>(null) }
     var vaultRoute by remember { mutableStateOf<String?>(null) }
     var activeVaultKey by remember { mutableStateOf<ByteArray?>(null) }
+    var returnToAlbumsOnBack by remember { mutableStateOf(false) }
     val autoLockSignal by vaultAutoLockTick.collectAsState()
     val resumeRefreshSignal by mediaRefreshTick.collectAsState()
 
@@ -213,8 +214,14 @@ private fun AeroGalleryRoot(
                     activeVaultKey = null
                     vaultRoute = null
                 }
-                activeVirtualAlbum != null -> activeVirtualAlbum = null
-                activeFolder != null -> activeFolder = null
+                activeVirtualAlbum != null -> {
+                    activeVirtualAlbum = null
+                    if (returnToAlbumsOnBack) { activeTab = AeroTab.ALBUMS; returnToAlbumsOnBack = false }
+                }
+                activeFolder != null -> {
+                    activeFolder = null
+                    if (returnToAlbumsOnBack) { activeTab = AeroTab.ALBUMS; returnToAlbumsOnBack = false }
+                }
                 activeTab != AeroTab.PHOTOS -> activeTab = AeroTab.PHOTOS
             }
         }
@@ -249,6 +256,12 @@ private fun AeroGalleryRoot(
                     onOpenProEditor = { showEditorPicker = true },
                     onOpenTool = { id -> activeToolRoute = id },
                     onOpenVault = { vaultRoute = if (app.vaultRepository.isConfigured()) "gate" else "setup" },
+                    onMarkOpenedFromAlbums = { returnToAlbumsOnBack = true },
+                    onClearFolderAndReturn = {
+                        activeFolder = null
+                        activeVirtualAlbum = null
+                        if (returnToAlbumsOnBack) { activeTab = AeroTab.ALBUMS; returnToAlbumsOnBack = false }
+                    },
                 )
 
                 MainActivityOverlays(
