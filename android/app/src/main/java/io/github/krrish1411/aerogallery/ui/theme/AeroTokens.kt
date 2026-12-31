@@ -5,46 +5,54 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * Exact Aero Quiet Precision tokens from DESIGN.md.
- * Zero AI purple/neon gradients, zero heavy glassmorphism.
+ * AeroGallery Material 3 Tonal Design System.
+ * Zero AI purple/neon gradients, zero bordered card soup.
  */
 object AeroTokens {
-    // Light Mode (Default)
-    val LightBgCanvas = Color(0xFFF8F9FA)
+    // Light Mode — Crisp Editorial Paper
+    val LightBgCanvas = Color(0xFFFAFAFA)
     val LightBgSurface = Color(0xFFFFFFFF)
-    val LightBgSurfaceAlt = Color(0xFFF1F3F5)
+    val LightBgSurfaceAlt = Color(0xFFF2F4F7)
+    val LightSurfaceHigh = Color(0xFFE9EDF2)
     val LightBorderHairline = Color(0xFFE5E7EB)
-    val LightTextPrimary = Color(0xFF111827)
-    val LightTextSecondary = Color(0xFF6B7280)
+    val LightTextPrimary = Color(0xFF0F172A)
+    val LightTextSecondary = Color(0xFF525866)
     val LightDanger = Color(0xFFDC2626)
     val LightSuccess = Color(0xFF059669)
     val LightWarning = Color(0xFFD97706)
 
-    // True AMOLED Dark Mode (Pure OLED Pitch Black)
+    // True AMOLED Dark Mode — Pure Pitch Black Photography Canvas
     val DarkBgCanvas = Color(0xFF000000)
-    val DarkBgSurface = Color(0xFF08080A)
-    val DarkBgSurfaceAlt = Color(0xFF111115)
-    val DarkBorderHairline = Color(0xFF1E1E24)
-    val DarkTextPrimary = Color(0xFFF9FAFB)
-    val DarkTextSecondary = Color(0xFF9CA3AF)
+    val DarkBgSurface = Color(0xFF0D0E11)
+    val DarkBgSurfaceAlt = Color(0xFF17191E)
+    val DarkSurfaceHigh = Color(0xFF22252C)
+    val DarkBorderHairline = Color(0xFF1F2229)
+    val DarkTextPrimary = Color(0xFFF8FAFC)
+    val DarkTextSecondary = Color(0xFF94A3B8)
     val DarkDanger = Color(0xFFF87171)
     val DarkSuccess = Color(0xFF34D399)
     val DarkWarning = Color(0xFFFBBF24)
 
-    // Always pitch-black in fullscreen viewer
+    // Fullscreen Viewer & Semantic Chart Tokens (eliminates inline hex leaks)
     val ViewerCanvas = Color(0xFF000000)
+    val ViewerScrim = Color(0xD90E0E12)
+    val ViewerFab = Color(0xCC141418)
+    val ViewerDanger = Color(0xFFF87171)
+    val HistogramRed = Color(0xFFEF4444)
+    val HistogramGreen = Color(0xFF22C55E)
+    val HistogramBlue = Color(0xFF3B82F6)
 
-    // Radii
-    val RadiusGridThumb = 6.dp
+    // Photo-First Radii
+    val RadiusGridThumb = 2.dp
     val RadiusControl = 12.dp
     val RadiusCard = 20.dp
     val RadiusSheetTop = 24.dp
     val RadiusPill = 999.dp
 
-    // Grid spacing
-    val GridGap = 3.dp
+    // Razor-Clean Grid Spacing
+    val GridGap = 2.dp
 
-    // Authored Motion Curves (DESIGN.md Section 5)
+    // Authored Motion Curves
     val EnterEasing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
     val MoveEasing = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)
     val ExitEasing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
@@ -66,6 +74,14 @@ enum class AccentPreset(
     val darkAccent: Color,
     val darkOnAccent: Color,
 ) {
+    SUNSET_AMBER(
+        id = "sunset_amber",
+        label = "Sunset Amber",
+        lightAccent = Color(0xFFE85D04),
+        lightOnAccent = Color(0xFFFFFFFF),
+        darkAccent = Color(0xFFFF8C42),
+        darkOnAccent = Color(0xFF1A0900),
+    ),
     STEEL_BLUE(
         id = "steel_blue",
         label = "Aero Steel Blue",
@@ -109,15 +125,15 @@ enum class AccentPreset(
     MATERIAL_YOU(
         id = "material_you",
         label = "Material You",
-        lightAccent = Color(0xFF2563EB),
+        lightAccent = Color(0xFFE85D04),
         lightOnAccent = Color(0xFFFFFFFF),
-        darkAccent = Color(0xFF60A5FA),
-        darkOnAccent = Color(0xFF090D16),
+        darkAccent = Color(0xFFFF8C42),
+        darkOnAccent = Color(0xFF1A0900),
     );
 
     companion object {
         fun fromId(id: String): AccentPreset =
-            entries.firstOrNull { it.id == id } ?: STEEL_BLUE
+            entries.firstOrNull { it.id == id } ?: SUNSET_AMBER
     }
 }
 

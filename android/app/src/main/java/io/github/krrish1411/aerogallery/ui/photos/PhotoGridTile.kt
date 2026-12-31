@@ -1,9 +1,14 @@
 package io.github.krrish1411.aerogallery.ui.photos
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -12,23 +17,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -40,8 +44,9 @@ import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 
 /**
- * Clean Quiet Precision thumbnail tile (DESIGN.md Section 1).
- * Max badges: minimal video duration pill or tiny optional JXL/favorite mark.
+ * Clean borderless photo-first grid tile.
+ * Videos show only a crisp bottom-right duration pill with a tiny 12dp play triangle.
+ * Selected state smoothly shrinks to 0.88f scale with 8dp rounded corners (140ms).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -55,97 +60,104 @@ fun PhotoGridTile(
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
+    val scale by animateFloatAsState(
+        targetValue = if (isSelected) 0.88f else 1f,
+        animationSpec = tween(AeroTokens.DurationMicro, easing = AeroTokens.EnterEasing),
+        label = "tileScale",
+    )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (isSelected) 8.dp else AeroTokens.RadiusGridThumb,
+        animationSpec = tween(AeroTokens.DurationMicro, easing = AeroTokens.EnterEasing),
+        label = "tileRadius",
+    )
 
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(AeroTokens.RadiusGridThumb))
             .background(colors.bgSurfaceAlt)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-            ),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        val thumbRequest = rememberLocalThumbRequest(item, thumbSizePx)
-        AsyncImage(
-            model = thumbRequest,
-            contentDescription = item.displayName,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (item.isVideo) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.58f))
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(RoundedCornerShape(cornerRadius)),
+        ) {
+            val thumbRequest = rememberLocalThumbRequest(item, thumbSizePx)
+            AsyncImage(
+                model = thumbRequest,
+                contentDescription = item.displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (item.isVideo) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+                        .background(AeroTokens.ViewerFab)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = formatDuration(item.durationMs),
+                        style = MaterialTheme.typography.labelSmall.tnum(),
+                        color = Color.White,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Video",
+                        tint = Color.White,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            } else if (showJxlBadge && item.isJxl) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(AeroTokens.ViewerFab)
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = "JXL",
+                        style = MaterialTheme.typography.labelSmall.tnum(),
+                        color = Color.White,
+                    )
+                }
+            }
+            if (item.isFavorite && !isSelected) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Video",
+                    imageVector = Icons.Outlined.Favorite,
+                    contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(14.dp),
                 )
             }
-            CornerPill(
-                text = formatDuration(item.durationMs),
-                modifier = Modifier.align(Alignment.BottomEnd),
-            )
-        } else if (showJxlBadge && item.isJxl) {
-            CornerPill(
-                text = "JXL",
-                modifier = Modifier.align(Alignment.BottomEnd),
-            )
         }
-        if (item.isFavorite && !isSelected) {
-            Icon(
-                imageVector = Icons.Outlined.Favorite,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(5.dp)
-                    .size(14.dp),
-            )
-        }
+
         if (isSelected) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(colors.accent.copy(alpha = 0.28f)),
-            )
             Icon(
                 imageVector = Icons.Outlined.CheckCircle,
                 contentDescription = "Selected",
-                tint = Color.White,
+                tint = colors.onAccent,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
-                    .size(20.dp)
+                    .size(22.dp)
                     .clip(CircleShape)
                     .background(colors.accent),
             )
         }
-    }
-}
-
-@Composable
-private fun CornerPill(text: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .padding(4.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.Black.copy(alpha = 0.65f))
-            .padding(horizontal = 5.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.tnum(),
-            color = Color.White,
-        )
     }
 }
 
@@ -161,19 +173,18 @@ fun PhotosSelectionBar(
         modifier = modifier
             .padding(bottom = 16.dp)
             .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-            .background(colors.bgSurface)
-            .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
+            .background(colors.surfaceHigh)
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onShare) {
+        IconButton(onClick = onShare, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Share, contentDescription = "Share", tint = colors.textPrimary)
         }
-        IconButton(onClick = onFavorite) {
+        IconButton(onClick = onFavorite, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.FavoriteBorder, contentDescription = "Favorite", tint = colors.textPrimary)
         }
-        IconButton(onClick = onDelete) {
+        IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = colors.danger)
         }
     }

@@ -2,19 +2,14 @@ package io.github.krrish1411.aerogallery.ui.photos
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,14 +21,9 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,17 +31,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import io.github.krrish1411.aerogallery.data.MediaFilter
@@ -64,6 +53,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Pure photo-first edge-to-edge M3 Photos screen.
+ * Single 56dp collapsible top bar (hides on scroll down, returns on scroll up),
+ * zero bordered chip clutter, tonal Filter bottom sheet, 24-tile lookahead prefetcher,
+ * and dedicated 48dp touch-capturing TimelineScrubber.
+ */
 @Composable
 fun PhotosScreen(
     media: List<MediaItem>,
@@ -88,8 +83,13 @@ fun PhotosScreen(
     var activeFilter by remember { mutableStateOf(MediaFilter.ALL) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var showFilterSheet by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
     var zoomAccumulator by remember { mutableFloatStateOf(1f) }
+
+    var prevIndex by remember { mutableIntStateOf(0) }
+    var prevOffset by remember { mutableIntStateOf(0) }
+    var topBarVisible by remember { mutableStateOf(true) }
 
     val filtered = remember(media, activeFilter, searchQuery) {
         val byFilter = when (activeFilter) {
@@ -112,10 +112,26 @@ fun PhotosScreen(
     val inSelection = selectedIds.isNotEmpty()
     BackHandler(enabled = inSelection) { selectedIds = emptySet() }
 
+    // Collapsible top bar reacts cleanly to scroll direction
+    val scrollIndex by remember { derivedStateOf { gridState.firstVisibleItemIndex } }
+    val scrollOffset by remember { derivedStateOf { gridState.firstVisibleItemScrollOffset } }
+    LaunchedEffect(scrollIndex, scrollOffset, inSelection, searchOpen) {
+        if (inSelection || searchOpen || scrollIndex == 0) {
+            topBarVisible = true
+        } else {
+            val scrollingDown = scrollIndex > prevIndex || (scrollIndex == prevIndex && scrollOffset > prevOffset + 24)
+            val scrollingUp = scrollIndex < prevIndex || (scrollIndex == prevIndex && scrollOffset < prevOffset - 24)
+            if (scrollingDown) topBarVisible = false
+            else if (scrollingUp) topBarVisible = true
+        }
+        prevIndex = scrollIndex
+        prevOffset = scrollOffset
+    }
+
     // 24-tile lookahead prefetcher for zero-stutter scrolling
-    LaunchedEffect(gridState.firstVisibleItemIndex, filtered.size, thumbSizePx) {
+    LaunchedEffect(scrollIndex, filtered.size, thumbSizePx) {
         if (filtered.isEmpty()) return@LaunchedEffect
-        val start = gridState.firstVisibleItemIndex.coerceIn(0, filtered.lastIndex)
+        val start = scrollIndex.coerceIn(0, filtered.lastIndex)
         val end = (start + 24).coerceAtMost(filtered.size)
         val loader = SingletonImageLoader.get(context)
         withContext(Dispatchers.IO) {
@@ -132,117 +148,32 @@ fun PhotosScreen(
             .statusBarsPadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                if (inSelection) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { selectedIds = emptySet() }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Cancel", tint = colors.textPrimary)
-                        }
-                        Text(
-                            text = "${selectedIds.size} selected",
-                            style = MaterialTheme.typography.titleLarge.tnum(),
-                            color = colors.textPrimary,
-                        )
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Photos",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = colors.textPrimary,
-                        )
-                        if (activeFolderName != null) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                                    .background(colors.bgSurfaceAlt)
-                                    .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
-                                    .clickable { onClearFolder() }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(activeFolderName, style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
-                                Icon(Icons.Outlined.Close, contentDescription = "Clear folder", tint = colors.textSecondary, modifier = Modifier.size(14.dp))
-                            }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "${filtered.size} items",
-                            style = MaterialTheme.typography.labelMedium.tnum(),
-                            color = colors.textSecondary,
-                        )
-                        IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
-                            Icon(Icons.Outlined.Search, contentDescription = "Search", tint = colors.textPrimary)
-                        }
-                    }
-                }
-            }
-
-            if (searchOpen && !inSelection) {
-                PhotosSearchBar(
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it },
-                    onClose = { searchOpen = false; searchQuery = "" },
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                MediaFilter.entries.forEach { filter ->
-                    val selected = activeFilter == filter
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 44.dp)
-                            .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                            .background(if (selected) colors.accent else colors.bgSurfaceAlt)
-                            .border(
-                                width = 1.dp,
-                                color = if (selected) colors.accent else colors.borderHairline,
-                                shape = RoundedCornerShape(AeroTokens.RadiusPill),
-                            )
-                            .clickable { activeFilter = filter }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = filter.label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            ),
-                            color = if (selected) colors.onAccent else colors.textSecondary,
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
+            PhotosTopBar(
+                visible = topBarVisible,
+                activeFolderName = activeFolderName,
+                inSelection = inSelection,
+                selectedCount = selectedIds.size,
+                searchOpen = searchOpen,
+                searchQuery = searchQuery,
+                hasActiveFilter = activeFilter != MediaFilter.ALL,
+                onClearSelection = { selectedIds = emptySet() },
+                onClearFolder = onClearFolder,
+                onToggleSearch = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" },
+                onSearchQueryChange = { searchQuery = it },
+                onCloseSearch = { searchOpen = false; searchQuery = "" },
+                onOpenFilterSheet = { showFilterSheet = true },
+            )
 
             if (isLoading && filtered.isEmpty()) {
                 PhotosShimmerGrid(columns = gridColumns)
             } else if (filtered.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize().padding(32.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(44.dp))
                         Spacer(Modifier.height(12.dp))
                         Text("No media found", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                         Spacer(Modifier.height(4.dp))
-                        Text("Grant media access or try another filter.", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                        Text("Grant media access or adjust your filter.", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                     }
                 }
             } else {
@@ -252,65 +183,66 @@ fun PhotosScreen(
                         state = gridState,
                         modifier = Modifier
                             .fillMaxSize()
-                        .pointerInput(gridColumns) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                do {
-                                    val event = awaitPointerEvent()
-                                    if (event.changes.count { it.pressed } >= 2) {
-                                        val zoom = event.calculateZoom()
-                                        if (zoom != 1f) {
-                                            zoomAccumulator *= zoom
-                                            if (zoomAccumulator > 1.28f && gridColumns > 2) {
-                                                onColumnsChange(gridColumns - 1)
-                                                zoomAccumulator = 1f
-                                            } else if (zoomAccumulator < 0.78f && gridColumns < 5) {
-                                                onColumnsChange(gridColumns + 1)
-                                                zoomAccumulator = 1f
+                            .pointerInput(gridColumns) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        if (event.changes.count { it.pressed } >= 2) {
+                                            val zoom = event.calculateZoom()
+                                            if (zoom != 1f) {
+                                                zoomAccumulator *= zoom
+                                                if (zoomAccumulator > 1.28f && gridColumns > 2) {
+                                                    onColumnsChange(gridColumns - 1)
+                                                    zoomAccumulator = 1f
+                                                } else if (zoomAccumulator < 0.78f && gridColumns < 5) {
+                                                    onColumnsChange(gridColumns + 1)
+                                                    zoomAccumulator = 1f
+                                                }
+                                                event.changes.forEach { if (it.positionChanged()) it.consume() }
                                             }
-                                            event.changes.forEach { if (it.positionChanged()) it.consume() }
                                         }
-                                    }
-                                } while (event.changes.any { it.pressed })
-                                zoomAccumulator = 1f
+                                    } while (event.changes.any { it.pressed })
+                                    zoomAccumulator = 1f
+                                }
+                            },
+                        contentPadding = PaddingValues(
+                            start = AeroTokens.GridGap,
+                            end = AeroTokens.GridGap,
+                            bottom = if (inSelection) 84.dp else 12.dp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(AeroTokens.GridGap),
+                        verticalArrangement = Arrangement.spacedBy(AeroTokens.GridGap),
+                    ) {
+                        grouped.forEach { (month, itemsInMonth) ->
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "hdr_$month") {
+                                Text(
+                                    text = month,
+                                    style = MaterialTheme.typography.titleMedium.tnum(),
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                )
                             }
-                        },
-                    contentPadding = PaddingValues(
-                        start = AeroTokens.GridGap,
-                        end = AeroTokens.GridGap,
-                        bottom = if (inSelection) 84.dp else 12.dp,
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(AeroTokens.GridGap),
-                    verticalArrangement = Arrangement.spacedBy(AeroTokens.GridGap),
-                ) {
-                    grouped.forEach { (month, itemsInMonth) ->
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "hdr_$month") {
-                            Text(
-                                text = month,
-                                style = MaterialTheme.typography.titleMedium.tnum(),
-                                color = colors.textPrimary,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                            )
-                        }
-                        items(items = itemsInMonth, key = { it.id }, contentType = { "media_tile" }) { item ->
-                            val isSelected = selectedIds.contains(item.id)
-                            PhotoGridTile(
-                                item = item,
-                                isSelected = isSelected,
-                                showJxlBadge = showJxlBadge,
-                                thumbSizePx = thumbSizePx,
-                                onClick = {
-                                    if (inSelection) {
-                                        selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
-                                    } else {
-                                        onOpenMedia(item)
-                                    }
-                                },
-                                onLongClick = { selectedIds = selectedIds + item.id },
-                            )
+                            items(items = itemsInMonth, key = { it.id }, contentType = { "media_tile" }) { item ->
+                                val isSelected = selectedIds.contains(item.id)
+                                PhotoGridTile(
+                                    item = item,
+                                    isSelected = isSelected,
+                                    showJxlBadge = showJxlBadge,
+                                    thumbSizePx = thumbSizePx,
+                                    onClick = {
+                                        if (inSelection) {
+                                            selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
+                                        } else {
+                                            onOpenMedia(item)
+                                        }
+                                    },
+                                    onLongClick = { selectedIds = selectedIds + item.id },
+                                )
+                            }
                         }
                     }
-                    }
+
                     val totalGridItems = (filtered.size + grouped.size).coerceAtLeast(1)
                     val currentFraction by remember(totalGridItems) {
                         derivedStateOf {
@@ -341,5 +273,15 @@ fun PhotosScreen(
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
+    }
+
+    if (showFilterSheet) {
+        PhotosFilterSheet(
+            activeFilter = activeFilter,
+            gridColumns = gridColumns,
+            onFilterChange = { activeFilter = it },
+            onColumnsChange = onColumnsChange,
+            onDismiss = { showFilterSheet = false },
+        )
     }
 }

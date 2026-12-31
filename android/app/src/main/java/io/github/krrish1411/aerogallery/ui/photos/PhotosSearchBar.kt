@@ -1,7 +1,6 @@
 package io.github.krrish1411.aerogallery.ui.photos
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -41,7 +40,6 @@ fun PhotosSearchBar(
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(AeroTokens.RadiusPill))
             .background(colors.bgSurfaceAlt)
-            .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
