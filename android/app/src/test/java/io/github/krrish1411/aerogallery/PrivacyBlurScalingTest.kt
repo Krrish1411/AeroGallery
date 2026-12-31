@@ -13,8 +13,8 @@ class PrivacyBlurScalingTest {
         val rect = EditorCoordinateMapper.computeFittedImageRect(
             containerW = 1000f,
             containerH = 500f,
-            imageW = 500,
-            imageH = 1000,
+            bmpW = 500,
+            bmpH = 1000,
         )
         assertEquals(250f, rect.width, 0.5f)
         assertEquals(500f, rect.height, 0.5f)
@@ -33,8 +33,8 @@ class PrivacyBlurScalingTest {
 
     @Test
     fun scaledBlockSizeGrowsProportionallyWithResolution() {
-        val block1440 = EditorCoordinateMapper.computeScaledBlockSize(1440, strengthIdx = 1)
-        val block4096 = EditorCoordinateMapper.computeScaledBlockSize(4096, strengthIdx = 1)
+        val block1440 = EditorCoordinateMapper.computeScaledBlockSize(1440, strengthIndex = 1)
+        val block4096 = EditorCoordinateMapper.computeScaledBlockSize(4096, strengthIndex = 1)
         assertTrue("4096px block ($block4096) should be larger than 1440px block ($block1440)", block4096 > block1440)
         assertEquals(block1440 * 4096f / 1440f, block4096.toFloat(), 2.5f)
     }
