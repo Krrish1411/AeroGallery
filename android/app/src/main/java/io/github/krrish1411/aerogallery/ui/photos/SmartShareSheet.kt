@@ -2,6 +2,8 @@ package io.github.krrish1411.aerogallery.ui.photos
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,10 +45,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 /**
- * Smart JPG/JXL Share Sheet with EXIF/GPS privacy stripper (Phase 1 Task 1.7).
- * Writes sanitized temp copies into `cacheDir/share_tmp/` and shares via FileProvider.
+ * Smart JPG/JXL Share Sheet with EXIF/GPS privacy stripper.
+ * Distinguishes static WebP (strips EXIF/XMP via clean re-encode) from animated GIF/WebP
+ * (preserves animation and warns user), and uses opaque UUID temp filenames.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +67,7 @@ fun SmartShareSheet(
     val scope = rememberCoroutineScope()
     val hasJxl = remember(items) { items.any { it.isJxl } }
     val hasVideo = remember(items) { items.any { it.isVideo } }
+    val hasAnimated = remember(items) { items.any { !it.isVideo && isAnimatedWebpOrGif(context, it) } }
 
     var shareAsJpg by remember { mutableStateOf(defaultShareJxlAsJpg) }
     var stripExif by remember { mutableStateOf(defaultStripExif) }
@@ -74,10 +79,7 @@ fun SmartShareSheet(
         shape = RoundedCornerShape(topStart = AeroTokens.RadiusSheetTop, topEnd = AeroTokens.RadiusSheetTop),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
-                .padding(bottom = 24.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).padding(bottom = 24.dp),
         ) {
             Text(
                 text = if (items.size == 1) "Share Media" else "Share ${items.size} Items",
@@ -88,18 +90,10 @@ fun SmartShareSheet(
 
             if (hasJxl) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(AeroTokens.RadiusCard))
-                        .background(colors.bgSurfaceAlt)
-                        .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
-                        .padding(12.dp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AeroTokens.RadiusCard))
+                        .background(colors.bgSurfaceAlt).border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard)).padding(12.dp),
                 ) {
-                    Text(
-                        text = "JPEG XL Format",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.textPrimary,
-                    )
+                    Text("JPEG XL Format", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                     Spacer(Modifier.height(6.dp))
                     FormatRadioRow("Share as JPG (Compatible)", shareAsJpg) { shareAsJpg = true }
                     FormatRadioRow("Share Original JXL", !shareAsJpg) { shareAsJpg = false }
@@ -108,42 +102,26 @@ fun SmartShareSheet(
             }
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(AeroTokens.RadiusCard))
-                    .background(colors.bgSurfaceAlt)
-                    .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AeroTokens.RadiusCard))
+                    .background(colors.bgSurfaceAlt).border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Strip GPS & Camera Metadata",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.textPrimary,
-                    )
-                    Text(
-                        text = "Removes location, lens & camera tags before sharing.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
-                    )
+                    Text("Strip GPS & Camera Metadata", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                    Text("Removes location, lens & camera tags before sharing.", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                 }
                 Switch(checked = stripExif, onCheckedChange = { stripExif = it })
             }
 
             if (hasVideo && stripExif) {
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "Videos are shared as-is (GPS/metadata stripping applies to photos only).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.warning,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(AeroTokens.RadiusControl))
-                        .background(colors.warning.copy(alpha = 0.12f))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+                ShareWarningBanner("Videos are shared as-is (GPS/metadata stripping applies to photos only).")
+            }
+            if (hasAnimated && stripExif) {
+                Spacer(Modifier.height(8.dp))
+                ShareWarningBanner("Animated GIF/WebP metadata is not stripped to preserve animation.")
             }
 
             Spacer(Modifier.height(20.dp))
@@ -153,14 +131,7 @@ fun SmartShareSheet(
                     if (working) return@Button
                     working = true
                     scope.launch {
-                        launchShareIntent(
-                            context = context,
-                            items = items,
-                            cacheManager = cacheManager,
-                            shareAsJpg = shareAsJpg,
-                            stripExif = stripExif,
-                            onShareError = onShareError,
-                        )
+                        launchShareIntent(context, items, cacheManager, shareAsJpg, stripExif, onShareError)
                         working = false
                         onDismiss()
                     }
@@ -168,10 +139,7 @@ fun SmartShareSheet(
                 enabled = !working && items.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 shape = RoundedCornerShape(AeroTokens.RadiusPill),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.accent,
-                    contentColor = colors.onAccent,
-                ),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
             ) {
                 Text(
                     text = if (working) "Preparing..." else "Share Now",
@@ -183,26 +151,53 @@ fun SmartShareSheet(
 }
 
 @Composable
-private fun FormatRadioRow(
-    label: String,
-    selected: Boolean,
-    onSelect: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onSelect() }
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+private fun ShareWarningBanner(text: String) {
+    val colors = Aero.colors
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.warning,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AeroTokens.RadiusControl))
+            .background(colors.warning.copy(alpha = 0.12f)).padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun FormatRadioRow(label: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth().clickable { onSelect() }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = selected, onClick = onSelect)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = Aero.colors.textPrimary,
-        )
+        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = Aero.colors.textPrimary)
     }
 }
+
+private fun isAnimatedWebpOrGif(context: Context, item: MediaItem): Boolean {
+    val ext = File(item.path).extension.lowercase()
+    if (ext == "gif" || item.mimeType.equals("image/gif", ignoreCase = true)) return true
+    if (ext != "webp" && !item.mimeType.equals("image/webp", ignoreCase = true)) return false
+    return runCatching {
+        context.contentResolver.openInputStream(item.contentUri)?.use { input ->
+            val hdr = ByteArray(64)
+            val n = input.read(hdr)
+            if (n < 21) return@use false
+            val isRiff = hdr[0] == 'R'.code.toByte() && hdr[1] == 'I'.code.toByte() &&
+                hdr[2] == 'F'.code.toByte() && hdr[3] == 'F'.code.toByte()
+            val isWebp = hdr[8] == 'W'.code.toByte() && hdr[9] == 'E'.code.toByte() &&
+                hdr[10] == 'B'.code.toByte() && hdr[11] == 'P'.code.toByte()
+            if (!isRiff || !isWebp) return@use false
+            val isVp8x = hdr[12] == 'V'.code.toByte() && hdr[13] == 'P'.code.toByte() &&
+                hdr[14] == '8'.code.toByte() && hdr[15] == 'X'.code.toByte()
+            if (isVp8x && (hdr[20].toInt() and 0x02) != 0) return@use true
+            String(hdr, 0, n, Charsets.US_ASCII).contains("ANIM")
+        } ?: false
+    }.getOrDefault(false)
+}
+
+private fun stripStaticWebpToFile(source: File, dest: File): Boolean = runCatching {
+    val bmp = BitmapFactory.decodeFile(source.absolutePath) ?: return@runCatching false
+    dest.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 95, out) }
+    bmp.recycle()
+    dest.exists() && dest.length() > 0L
+}.getOrDefault(false)
 
 private suspend fun launchShareIntent(
     context: Context,
@@ -220,33 +215,30 @@ private suspend fun launchShareIntent(
 
     for (item in items) {
         val extLower = File(item.path).extension.lowercase()
-        val isAnimatedFormat = extLower == "gif" || extLower == "webp" ||
-            item.mimeType.equals("image/gif", ignoreCase = true) ||
-            item.mimeType.equals("image/webp", ignoreCase = true)
-        val needsSanitize = !item.isVideo && !isAnimatedFormat && (stripExif || (item.isJxl && shareAsJpg))
+        val animated = !item.isVideo && isAnimatedWebpOrGif(context, item)
+        val isStaticWebp = !item.isVideo && !animated &&
+            (extLower == "webp" || item.mimeType.equals("image/webp", ignoreCase = true))
+        val needsSanitize = !item.isVideo && !animated && (stripExif || (item.isJxl && shareAsJpg))
         if (needsSanitize) {
             val source = File(item.path)
-            val baseName = source.nameWithoutExtension.ifBlank { "aero_share_${item.id}" }
             val ext = when {
                 item.isJxl && shareAsJpg -> "jpg"
+                isStaticWebp -> "webp"
                 extLower == "png" -> "png"
                 else -> "jpg"
             }
-            val dest = File(tmpDir, "${item.id}_${System.currentTimeMillis()}_${baseName}.$ext")
-            val ok = AeroRustBridge.stripExifToFile(source, dest)
+            val dest = File(tmpDir, "share_${UUID.randomUUID().toString().take(8)}.$ext")
+            val ok = if (isStaticWebp) stripStaticWebpToFile(source, dest) else AeroRustBridge.stripExifToFile(source, dest)
             if (ok && dest.exists() && dest.length() > 0L) {
                 uris.add(FileProvider.getUriForFile(context, authority, dest))
-                mimeTypes.add(if (ext == "png") "image/png" else "image/jpeg")
+                mimeTypes.add(when (ext) { "png" -> "image/png"; "webp" -> "image/webp"; else -> "image/jpeg" })
             } else if (stripExif) {
-                // Privacy invariant: NEVER fall back to unstripped original URI
                 failedSanitizeCount++
             } else {
-                uris.add(item.contentUri)
-                mimeTypes.add(item.mimeType.ifBlank { "*/*" })
+                uris.add(item.contentUri); mimeTypes.add(item.mimeType.ifBlank { "*/*" })
             }
         } else {
-            uris.add(item.contentUri)
-            mimeTypes.add(item.mimeType.ifBlank { "*/*" })
+            uris.add(item.contentUri); mimeTypes.add(item.mimeType.ifBlank { "*/*" })
         }
     }
 
@@ -271,8 +263,6 @@ private suspend fun launchShareIntent(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
-        runCatching {
-            context.startActivity(Intent.createChooser(intent, "Share with"))
-        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "Share with")) }
     }
 }

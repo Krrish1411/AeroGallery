@@ -192,7 +192,17 @@ fun MediaViewerScreen(
                                     val src = java.io.File(currentItem.path)
                                     val app = context.applicationContext as AeroGalleryApp
                                     val cleanDir = app.cacheManager.getShareTempDir()
-                                    val cleanOut = java.io.File(cleanDir, "${currentItem.id}_${System.currentTimeMillis()}_${src.nameWithoutExtension}.jpg")
+                                    val ext = when (src.extension.lowercase()) {
+                                        "png" -> "png"
+                                        "webp" -> "webp"
+                                        else -> "jpg"
+                                    }
+                                    val mime = when (ext) {
+                                        "png" -> "image/png"
+                                        "webp" -> "image/webp"
+                                        else -> "image/jpeg"
+                                    }
+                                    val cleanOut = java.io.File(cleanDir, "share_${java.util.UUID.randomUUID().toString().take(8)}.$ext")
                                     val ok = io.github.krrish1411.aerogallery.bridge.AeroRustBridge.stripExifToFile(src, cleanOut)
                                     launch(kotlinx.coroutines.Dispatchers.Main) {
                                         if (ok) {
@@ -202,7 +212,7 @@ fun MediaViewerScreen(
                                                 cleanOut,
                                             )
                                             val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                                type = "image/jpeg"
+                                                type = mime
                                                 putExtra(android.content.Intent.EXTRA_STREAM, uri)
                                                 addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                             }

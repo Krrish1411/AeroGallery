@@ -137,9 +137,16 @@ pub fn strip_jpeg_metadata(bytes: Vec<u8>) -> Result<Vec<u8>, ExifError> {
             return Err(ExifError::InvalidImage);
         }
 
-        // Drop APP1 (EXIF/XMP), APP13 (IPTC), and COM comment segments
-        let is_metadata_segment = marker == 0xE1 || marker == 0xED || marker == 0xFE;
-        if !is_metadata_segment {
+        // Drop APP1 (EXIF/XMP), APP12 (Ducky/picture info), APP13 (IPTC), APP14 (Adobe), and COM segments.
+        // For APP2 (0xE2), keep ONLY ICC color profiles (`ICC_PROFILE\0`); drop MPF thumbnails/secondary images.
+        let is_metadata_segment = marker == 0xE1
+            || marker == 0xEC
+            || marker == 0xED
+            || marker == 0xEE
+            || marker == 0xFE;
+        let is_non_icc_app2 = marker == 0xE2
+            && !bytes[pos + 4..pos + 2 + seg_len].starts_with(b"ICC_PROFILE\0");
+        if !is_metadata_segment && !is_non_icc_app2 {
             out.extend_from_slice(&bytes[pos..pos + 2 + seg_len]);
         }
         pos += 2 + seg_len;
@@ -253,5 +260,32 @@ mod tests {
         assert!(!stripped.windows(8).any(|w| w == b"TRAILING"));
         assert!(!stripped.windows(4).any(|w| w == b"drop"));
         assert_eq!(read_exif_orientation(&stripped), Some(6));
+    }
+
+    #[test]
+    fn strips_app2_mpf_and_app12_while_preserving_icc_profile() {
+        let mut jpeg = vec![0xFF, 0xD8];
+        // APP2 ICC_PROFILE\0 (must be kept)
+        let icc = b"ICC_PROFILE\0data";
+        jpeg.extend_from_slice(&[0xFF, 0xE2]);
+        jpeg.extend_from_slice(&((icc.len() + 2) as u16).to_be_bytes());
+        jpeg.extend_from_slice(icc);
+        // APP2 MPF\0 (must be stripped)
+        let mpf = b"MPF\0secret_thumb";
+        jpeg.extend_from_slice(&[0xFF, 0xE2]);
+        jpeg.extend_from_slice(&((mpf.len() + 2) as u16).to_be_bytes());
+        jpeg.extend_from_slice(mpf);
+        // APP12 (must be stripped)
+        let app12 = b"Ducky_meta";
+        jpeg.extend_from_slice(&[0xFF, 0xEC]);
+        jpeg.extend_from_slice(&((app12.len() + 2) as u16).to_be_bytes());
+        jpeg.extend_from_slice(app12);
+        // SOS + EOI
+        jpeg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x04, 0x01, 0x02, 0xFF, 0xD9]);
+
+        let stripped = strip_jpeg_metadata(jpeg).expect("strip should succeed");
+        assert!(stripped.windows(12).any(|w| w == b"ICC_PROFILE\0"));
+        assert!(!stripped.windows(4).any(|w| w == b"MPF\0"));
+        assert!(!stripped.windows(5).any(|w| w == b"Ducky"));
     }
 }

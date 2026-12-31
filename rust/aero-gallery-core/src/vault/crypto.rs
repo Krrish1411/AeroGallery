@@ -101,36 +101,47 @@ pub fn decrypt_chunk(
 
 #[uniffi::export]
 pub fn vault_encrypt_chunk_ffi(
-    master_key: Vec<u8>,
+    mut master_key: Vec<u8>,
     base_nonce: Vec<u8>,
     file_uuid: String,
     chunk_index: u64,
-    plaintext: Vec<u8>,
+    mut plaintext: Vec<u8>,
 ) -> Result<Vec<u8>, VaultCryptoError> {
-    let key: [u8; KEY_LEN] = master_key
-        .try_into()
-        .map_err(|_| VaultCryptoError::InvalidParams)?;
-    let nonce: [u8; NONCE_LEN] = base_nonce
-        .try_into()
-        .map_err(|_| VaultCryptoError::InvalidParams)?;
-    encrypt_chunk(&key, &nonce, file_uuid.as_bytes(), chunk_index, &plaintext)
+    let key_res: Result<[u8; KEY_LEN], _> = master_key.as_slice().try_into();
+    let nonce_res: Result<[u8; NONCE_LEN], _> = base_nonce.as_slice().try_into();
+    let res = match (key_res, nonce_res) {
+        (Ok(mut key), Ok(nonce)) => {
+            let out = encrypt_chunk(&key, &nonce, file_uuid.as_bytes(), chunk_index, &plaintext);
+            key.zeroize();
+            out
+        }
+        _ => Err(VaultCryptoError::InvalidParams),
+    };
+    master_key.zeroize();
+    plaintext.zeroize();
+    res
 }
 
 #[uniffi::export]
 pub fn vault_decrypt_chunk_ffi(
-    master_key: Vec<u8>,
+    mut master_key: Vec<u8>,
     base_nonce: Vec<u8>,
     file_uuid: String,
     chunk_index: u64,
     ciphertext: Vec<u8>,
 ) -> Result<Vec<u8>, VaultCryptoError> {
-    let key: [u8; KEY_LEN] = master_key
-        .try_into()
-        .map_err(|_| VaultCryptoError::InvalidParams)?;
-    let nonce: [u8; NONCE_LEN] = base_nonce
-        .try_into()
-        .map_err(|_| VaultCryptoError::InvalidParams)?;
-    decrypt_chunk(&key, &nonce, file_uuid.as_bytes(), chunk_index, &ciphertext)
+    let key_res: Result<[u8; KEY_LEN], _> = master_key.as_slice().try_into();
+    let nonce_res: Result<[u8; NONCE_LEN], _> = base_nonce.as_slice().try_into();
+    let res = match (key_res, nonce_res) {
+        (Ok(mut key), Ok(nonce)) => {
+            let out = decrypt_chunk(&key, &nonce, file_uuid.as_bytes(), chunk_index, &ciphertext);
+            key.zeroize();
+            out
+        }
+        _ => Err(VaultCryptoError::InvalidParams),
+    };
+    master_key.zeroize();
+    res
 }
 
 #[cfg(test)]

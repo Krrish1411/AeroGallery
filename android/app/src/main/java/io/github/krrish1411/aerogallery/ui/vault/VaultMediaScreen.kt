@@ -4,7 +4,6 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.provider.MediaStore
 import android.util.LruCache
-import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -83,6 +82,7 @@ fun VaultMediaScreen(
     onPendingImportsConsumed: () -> Unit = {},
     onLockAndExit: () -> Unit,
     onWipeVault: () -> Unit,
+    onVaultRestored: () -> Unit = {},
     onNotify: (String) -> Unit,
 ) {
     val colors = Aero.colors
@@ -114,11 +114,9 @@ fun VaultMediaScreen(
     }
 
     DisposableEffect(Unit) {
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose {
             ramThumbCache.evictAll()
             masterKey.fill(0)
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 
@@ -265,19 +263,36 @@ fun VaultMediaScreen(
             vaultRepository = vaultRepository,
             isDecoySession = isDecoySession,
             onEnrollBiometric = {
-                val fa = activity as? FragmentActivity
-                if (fa != null) {
-                    BiometricStrongHelper.authenticateStrong(
-                        activity = fa,
-                        title = "Enable Fingerprint Unlock",
-                        subtitle = "Verify strong biometric to link with Vault",
-                        onSuccess = { onNotify("Biometric unlock updated") },
-                        onFallbackPin = { onNotify("Biometric cancelled") },
-                        onError = { msg -> onNotify(msg) },
-                    )
+                if (isDecoySession) return@VaultSettingsSheet
+                val fa = activity as? FragmentActivity ?: return@VaultSettingsSheet
+                val cipher = BiometricStrongHelper.getEncryptCipher(context)
+                if (cipher == null) {
+                    onNotify("Biometric hardware unavailable")
+                    return@VaultSettingsSheet
                 }
+                val keyCopy = masterKey.copyOf()
+                BiometricStrongHelper.authenticate(
+                    activity = fa,
+                    cipher = cipher,
+                    title = "Enable Fingerprint Unlock",
+                    subtitle = "Verify strong biometric to link with Vault",
+                    onSuccess = { unlockedCipher ->
+                        val ok = BiometricStrongHelper.saveBiometricWrappedKey(context, unlockedCipher, keyCopy)
+                        keyCopy.fill(0)
+                        onNotify(if (ok) "Biometric unlock enabled" else "Failed to save biometric key")
+                    },
+                    onUseVaultPin = {
+                        keyCopy.fill(0)
+                        onNotify("Biometric cancelled")
+                    },
+                    onError = { msg ->
+                        keyCopy.fill(0)
+                        onNotify(msg)
+                    },
+                )
             },
             onWipeConfirmed = onWipeVault,
+            onVaultRestored = onVaultRestored,
             onNotify = onNotify,
             onDismiss = { showSettings = false },
         )

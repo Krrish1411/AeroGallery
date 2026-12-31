@@ -156,20 +156,26 @@ impl Drop for VaultRingBuffer {
 #[uniffi::export]
 pub fn decrypt_vault_chunk_at(
     dir_path: String,
-    master_key: Vec<u8>,
+    mut master_key: Vec<u8>,
     base_nonce: Vec<u8>,
     file_uuid: String,
     chunk_index: u64,
 ) -> Result<Vec<u8>, VaultCryptoError> {
-    let key: [u8; KEY_LEN] = master_key
-        .try_into()
-        .map_err(|_| VaultCryptoError::InvalidParams)?;
-    let nonce: [u8; NONCE_LEN] = base_nonce
-        .try_into()
-        .map_err(|_| VaultCryptoError::InvalidParams)?;
-    let chunk_path = Path::new(&dir_path).join(format!("c_{chunk_index}.bin"));
-    let ciphertext = fs::read(chunk_path).map_err(|_| VaultCryptoError::AuthFailed)?;
-    decrypt_chunk(&key, &nonce, file_uuid.as_bytes(), chunk_index, &ciphertext)
+    let key_res: Result<[u8; KEY_LEN], _> = master_key.as_slice().try_into();
+    let nonce_res: Result<[u8; NONCE_LEN], _> = base_nonce.as_slice().try_into();
+    let res = match (key_res, nonce_res) {
+        (Ok(mut key), Ok(nonce)) => {
+            let chunk_path = Path::new(&dir_path).join(format!("c_{chunk_index}.bin"));
+            let out = fs::read(chunk_path)
+                .map_err(|_| VaultCryptoError::AuthFailed)
+                .and_then(|ct| decrypt_chunk(&key, &nonce, file_uuid.as_bytes(), chunk_index, &ct));
+            key.zeroize();
+            out
+        }
+        _ => Err(VaultCryptoError::InvalidParams),
+    };
+    master_key.zeroize();
+    res
 }
 
 /// Thread-safe UniFFI sliding-window streaming reader backed by `VaultRingBuffer`.

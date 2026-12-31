@@ -14,6 +14,7 @@ internal object VaultManifestOps {
 
     private const val NONCE_LEN = 24
     private const val CHUNK_SIZE = 256 * 1024
+    private const val ENTRY_META_CHUNK_INDEX: Long = Long.MAX_VALUE
 
     fun manifestFile(vaultRoot: File, isDecoy: Boolean): File =
         File(vaultRoot, if (isDecoy) "manifest_1.avlt" else "manifest_0.avlt")
@@ -23,24 +24,27 @@ internal object VaultManifestOps {
         val nonce = Base64.decode(env.getString("nonce"), Base64.NO_WRAP)
         val ct = Base64.decode(env.getString("ct"), Base64.NO_WRAP)
         val plain = VaultCryptoBridge.decryptVaultChunk(masterKey, nonce, aad, 0L, ct)
-        val arr = JSONArray(String(plain, Charsets.UTF_8))
-        plain.fill(0)
-        buildList {
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                add(
-                    VaultEntry(
-                        uuid = o.getString("uuid"),
-                        displayName = o.getString("name"),
-                        mimeType = o.optString("mime", "image/jpeg"),
-                        sizeBytes = o.getLong("size"),
-                        addedAtMs = o.getLong("added"),
-                        nonceB64 = o.getString("nonce"),
-                        chunkCount = o.getInt("chunks"),
-                    ),
-                )
-            }
-        }.sortedByDescending { it.addedAtMs }
+        try {
+            val arr = JSONArray(String(plain, Charsets.UTF_8))
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        VaultEntry(
+                            uuid = o.getString("uuid"),
+                            displayName = o.getString("name"),
+                            mimeType = o.optString("mime", "image/jpeg"),
+                            sizeBytes = o.getLong("size"),
+                            addedAtMs = o.getLong("added"),
+                            nonceB64 = o.getString("nonce"),
+                            chunkCount = o.getInt("chunks"),
+                        ),
+                    )
+                }
+            }.sortedByDescending { it.addedAtMs }
+        } finally {
+            plain.fill(0)
+        }
     }.getOrNull()
 
     fun saveManifestList(
@@ -153,7 +157,7 @@ internal object VaultManifestOps {
                 .put("size", entry.sizeBytes)
                 .toString()
                 .toByteArray(Charsets.UTF_8)
-            val metaCt = VaultCryptoBridge.encryptVaultChunk(localKey, baseNonce, "${uuid}_META", 0L, metaPlain)
+            val metaCt = VaultCryptoBridge.encryptVaultChunk(localKey, baseNonce, "${uuid}_META", ENTRY_META_CHUNK_INDEX, metaPlain)
             metaPlain.fill(0)
             File(encDir, "entry.json").writeBytes(metaCt)
 

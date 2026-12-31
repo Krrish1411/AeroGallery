@@ -46,11 +46,19 @@ pub fn derive_key_argon2id(secret: &[u8], salt: &[u8; SALT_LEN]) -> [u8; KEY_LEN
 }
 
 #[uniffi::export]
-pub fn vault_derive_key_ffi(secret: Vec<u8>, salt: Vec<u8>) -> Result<Vec<u8>, VaultCryptoError> {
-    let salt_arr: [u8; SALT_LEN] = salt
-        .try_into()
-        .map_err(|_| VaultCryptoError::InvalidParams)?;
-    Ok(derive_key_argon2id(&secret, &salt_arr).to_vec())
+pub fn vault_derive_key_ffi(mut secret: Vec<u8>, salt: Vec<u8>) -> Result<Vec<u8>, VaultCryptoError> {
+    let salt_arr: [u8; SALT_LEN] = match salt.try_into() {
+        Ok(arr) => arr,
+        Err(_) => {
+            secret.zeroize();
+            return Err(VaultCryptoError::InvalidParams);
+        }
+    };
+    let mut derived = derive_key_argon2id(&secret, &salt_arr);
+    secret.zeroize();
+    let out = derived.to_vec();
+    derived.zeroize();
+    Ok(out)
 }
 
 fn wrap_key(secret: &[u8], master_key: &[u8; KEY_LEN], slot_id: u64) -> VaultKeySlot {

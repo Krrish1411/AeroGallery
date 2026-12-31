@@ -90,23 +90,27 @@ class VaultRepository(private val context: Context) {
         val slots = hdr.optJSONArray("slots") ?: return@withContext null
         val rawBytes = secret.toByteArray(Charsets.UTF_8)
         val normRec = VaultCryptoBridge.normalizeVaultRecoveryKey(secret).toByteArray(Charsets.UTF_8)
-
-        for (i in 0 until minOf(3, slots.length())) {
-            val slot = slots.getJSONObject(i)
-            val salt = unb64(slot.getString("salt"))
-            val nonce = unb64(slot.getString("nonce"))
-            val wrapped = unb64(slot.getString("wrappedKey"))
-            val secretBytes = if (i == 2) normRec else rawBytes
-            val kek = runCatching { VaultCryptoBridge.deriveVaultKey(secretBytes, salt) }.getOrNull() ?: continue
-            val decrypted = runCatching {
-                VaultCryptoBridge.decryptVaultChunk(kek, nonce, "AGV1_SLOT", i.toLong(), wrapped)
-            }.getOrNull()
-            kek.fill(0)
-            if (decrypted != null && decrypted.size == KEY_LEN) {
-                return@withContext (i == 1) to decrypted
+        try {
+            for (i in 0 until minOf(3, slots.length())) {
+                val slot = slots.getJSONObject(i)
+                val salt = unb64(slot.getString("salt"))
+                val nonce = unb64(slot.getString("nonce"))
+                val wrapped = unb64(slot.getString("wrappedKey"))
+                val secretBytes = if (i == 2) normRec else rawBytes
+                val kek = runCatching { VaultCryptoBridge.deriveVaultKey(secretBytes, salt) }.getOrNull() ?: continue
+                val decrypted = runCatching {
+                    VaultCryptoBridge.decryptVaultChunk(kek, nonce, "AGV1_SLOT", i.toLong(), wrapped)
+                }.getOrNull()
+                kek.fill(0)
+                if (decrypted != null && decrypted.size == KEY_LEN) {
+                    return@withContext (i == 1) to decrypted
+                }
             }
+            null
+        } finally {
+            rawBytes.fill(0)
+            normRec.fill(0)
         }
-        null
     }
 
     suspend fun changePin(currentPin: String, newPin: String, isDecoy: Boolean): Boolean = withContext(Dispatchers.IO) {

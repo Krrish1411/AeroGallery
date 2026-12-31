@@ -1,6 +1,7 @@
 package io.github.krrish1411.aerogallery
 
 import android.app.Activity
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -9,8 +10,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import io.github.krrish1411.aerogallery.data.FolderSummary
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.RecycleBinEntity
@@ -76,6 +79,14 @@ fun MainActivityOverlays(
 
     if (!hasAnyOverlay) return
 
+    val activity = LocalContext.current as? Activity
+    val vaultActive = vaultRoute != null
+    DisposableEffect(vaultActive, activity) {
+        if (vaultActive) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (vaultActive) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+
     val trashLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
@@ -118,7 +129,7 @@ fun MainActivityOverlays(
                         val mk = app.vaultRepository.createVault(pin, recoveryKey, decoyPin)
                         onVaultKeyChange(mk)
                         onVaultRouteChange("open_real")
-                        onMasterKeyReady?.invoke(mk)
+                        onMasterKeyReady?.invoke(mk.copyOf())
                         onNotify("Encrypted Vault created")
                     }
                 },
@@ -152,6 +163,12 @@ fun MainActivityOverlays(
                         onVaultRouteChange(null)
                         onNotify("Vault wiped securely")
                     }
+                },
+                onVaultRestored = {
+                    activeVaultKey.fill(0)
+                    onVaultKeyChange(null)
+                    onVaultRouteChange("gate")
+                    onNotify("Vault restored — unlock with backup PIN")
                 },
                 onNotify = onNotify,
             )

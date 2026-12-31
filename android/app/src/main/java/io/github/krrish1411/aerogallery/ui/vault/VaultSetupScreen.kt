@@ -221,7 +221,9 @@ fun VaultSetupScreen(
                     val enrollCallback: ((ByteArray) -> Unit)? = if (pendingBioPrompt && activity is FragmentActivity) {
                         { masterKey ->
                             val encryptCipher = BiometricStrongHelper.getEncryptCipher(context)
-                            if (encryptCipher != null) {
+                            if (encryptCipher == null) {
+                                masterKey.fill(0)
+                            } else {
                                 BiometricStrongHelper.authenticate(
                                     activity = activity,
                                     cipher = encryptCipher,
@@ -229,9 +231,10 @@ fun VaultSetupScreen(
                                     subtitle = "Bind Vault key to your hardware keystore",
                                     onSuccess = { unlockedCipher ->
                                         BiometricStrongHelper.saveBiometricWrappedKey(context, unlockedCipher, masterKey)
+                                        masterKey.fill(0)
                                     },
-                                    onUseVaultPin = {},
-                                    onError = {},
+                                    onUseVaultPin = { masterKey.fill(0) },
+                                    onError = { masterKey.fill(0) },
                                 )
                             }
                         }

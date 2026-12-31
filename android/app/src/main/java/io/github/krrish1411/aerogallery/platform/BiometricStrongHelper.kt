@@ -11,6 +11,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import io.github.krrish1411.aerogallery.data.VaultStorageHelpers
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
@@ -99,7 +100,7 @@ object BiometricStrongHelper {
             .put("ct", Base64.encodeToString(wrapped, Base64.NO_WRAP))
         val target = bioWrapFile(context)
         target.parentFile?.mkdirs()
-        target.writeText(obj.toString())
+        VaultStorageHelpers.atomicWriteText(target, obj.toString())
         true
     }.getOrDefault(false)
 

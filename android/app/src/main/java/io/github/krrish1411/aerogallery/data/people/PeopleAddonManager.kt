@@ -56,12 +56,15 @@ class PeopleAddonManager(private val context: Context) {
             }
             conn.disconnect()
 
-            if (!expectedSha256.startsWith("REPLACE_WITH") && expectedSha256.length == 64) {
-                val actualHash = AeroRustBridge.computeSha256(tempFile)
-                if (!actualHash.equals(expectedSha256, ignoreCase = true)) {
-                    tempFile.delete()
-                    error("SHA-256 verification failed")
-                }
+            // Fail-closed SHA-256 verification: reject placeholder, missing, or malformed hashes.
+            if (!expectedSha256.matches(Regex("^[0-9a-fA-F]{64}$"))) {
+                tempFile.delete()
+                error("Missing or invalid add-on SHA-256 hash")
+            }
+            val actualHash = AeroRustBridge.computeSha256(tempFile)
+            if (!actualHash.equals(expectedSha256, ignoreCase = true)) {
+                tempFile.delete()
+                error("SHA-256 verification failed")
             }
 
             if (modelFile.exists()) modelFile.delete()

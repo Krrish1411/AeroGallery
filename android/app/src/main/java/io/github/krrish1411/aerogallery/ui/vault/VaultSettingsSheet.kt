@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.data.VaultBackupManager
 import io.github.krrish1411.aerogallery.data.VaultRepository
+import io.github.krrish1411.aerogallery.platform.VaultLockGuard
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import kotlinx.coroutines.launch
 
@@ -47,6 +48,7 @@ fun VaultSettingsSheet(
     isDecoySession: Boolean,
     onEnrollBiometric: () -> Unit,
     onWipeConfirmed: () -> Unit,
+    onVaultRestored: () -> Unit = {},
     onNotify: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -56,6 +58,7 @@ fun VaultSettingsSheet(
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
+        VaultLockGuard.markFilePickerClosed()
         if (uri != null) {
             scope.launch {
                 val ok = VaultBackupManager.exportEncryptedBackup(context, uri)
@@ -66,10 +69,16 @@ fun VaultSettingsSheet(
     val restoreBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
+        VaultLockGuard.markFilePickerClosed()
         if (uri != null) {
             scope.launch {
                 val ok = VaultBackupManager.restoreEncryptedBackup(context, uri)
-                onNotify(if (ok) "Encrypted backup restored" else "Invalid backup archive")
+                if (ok) {
+                    onDismiss()
+                    onVaultRestored()
+                } else {
+                    onNotify("Invalid backup archive")
+                }
             }
         }
     }
@@ -101,24 +110,32 @@ fun VaultSettingsSheet(
                 Text("Change PIN")
             }
 
-            OutlinedButton(
-                onClick = {
-                    onEnrollBiometric()
-                    onDismiss()
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Outlined.Fingerprint, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                Text("Re-enroll Fingerprint Unlock")
+            if (!isDecoySession) {
+                OutlinedButton(
+                    onClick = {
+                        onEnrollBiometric()
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.Fingerprint, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                    Text("Re-enroll Fingerprint Unlock")
+                }
             }
 
             OutlinedButton(
-                onClick = { exportBackupLauncher.launch("aero_vault_backup.aerovault") },
+                onClick = {
+                    VaultLockGuard.markFilePickerOpened()
+                    exportBackupLauncher.launch("aero_vault_backup.aerovault")
+                },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Export Encrypted Backup (.aerovault)") }
 
             OutlinedButton(
-                onClick = { restoreBackupLauncher.launch(arrayOf("*/*")) },
+                onClick = {
+                    VaultLockGuard.markFilePickerOpened()
+                    restoreBackupLauncher.launch(arrayOf("*/*"))
+                },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Restore Encrypted Backup") }
 
