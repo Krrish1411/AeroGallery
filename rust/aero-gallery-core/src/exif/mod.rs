@@ -139,13 +139,10 @@ pub fn strip_jpeg_metadata(bytes: Vec<u8>) -> Result<Vec<u8>, ExifError> {
 
         // Drop APP1 (EXIF/XMP), APP12 (Ducky/picture info), APP13 (IPTC), APP14 (Adobe), and COM segments.
         // For APP2 (0xE2), keep ONLY ICC color profiles (`ICC_PROFILE\0`); drop MPF thumbnails/secondary images.
-        let is_metadata_segment = marker == 0xE1
-            || marker == 0xEC
-            || marker == 0xED
-            || marker == 0xEE
-            || marker == 0xFE;
-        let is_non_icc_app2 = marker == 0xE2
-            && !bytes[pos + 4..pos + 2 + seg_len].starts_with(b"ICC_PROFILE\0");
+        let is_metadata_segment =
+            marker == 0xE1 || marker == 0xEC || marker == 0xED || marker == 0xEE || marker == 0xFE;
+        let is_non_icc_app2 =
+            marker == 0xE2 && !bytes[pos + 4..pos + 2 + seg_len].starts_with(b"ICC_PROFILE\0");
         if !is_metadata_segment && !is_non_icc_app2 {
             out.extend_from_slice(&bytes[pos..pos + 2 + seg_len]);
         }
