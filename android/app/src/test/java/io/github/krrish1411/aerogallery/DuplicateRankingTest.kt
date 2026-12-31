@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 
 class DuplicateRankingTest {
 
@@ -33,7 +34,7 @@ class DuplicateRankingTest {
 
     private fun dupItem(id: Long, name: String, width: Int, height: Int, sizeBytes: Long) = MediaItem(
         id = id,
-        contentUri = Uri.EMPTY,
+        contentUri = Mockito.mock(Uri::class.java),
         displayName = name,
         path = "/storage/emulated/0/DCIM/$name",
         bucketId = "dcim",

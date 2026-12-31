@@ -10,6 +10,7 @@ import io.github.krrish1411.aerogallery.ui.photos.buildTimelineSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 import java.time.Instant
 
 class TimelineGroupingTest {
@@ -62,7 +63,7 @@ class TimelineGroupingTest {
 
     private fun testItem(id: Long, name: String, takenSec: Long) = MediaItem(
         id = id,
-        contentUri = Uri.EMPTY,
+        contentUri = Mockito.mock(Uri::class.java),
         displayName = name,
         path = "/storage/emulated/0/DCIM/Camera/$name",
         bucketId = "camera",

@@ -1,7 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.player
 
 import android.app.Activity
-import android.content.pm.PictureInPictureModeChangedInfo
+import androidx.core.app.PictureInPictureModeChangedInfo
 import android.media.audiofx.LoudnessEnhancer
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable

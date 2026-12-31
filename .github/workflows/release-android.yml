@@ -104,9 +104,13 @@ jobs:
 
       - name: Prepare Release Assets & SHA-256 Checksums
         id: assets
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          VERSION="${{ github.event.inputs.tag }}"
+          VERSION="$INPUT_TAG"
           if [ -z "$VERSION" ]; then VERSION="$GITHUB_REF_NAME"; fi
+          IS_PRERELEASE="false"
+          if [[ "$VERSION" == *-* ]]; then IS_PRERELEASE="true"; fi
           mkdir -p release-out
           APK_SRC=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           test -n "$APK_SRC" && test -s "$APK_SRC" || { echo "Release APK not found"; exit 1; }
@@ -114,6 +118,7 @@ jobs:
           cp "$APK_SRC" "$APK_DEST"
           (cd release-out && sha256sum *.apk > SHA256SUMS.txt)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
           ls -lh release-out/
 
       - name: Wipe Ephemeral Keystore
@@ -125,6 +130,7 @@ jobs:
         with:
           tag_name: ${{ steps.assets.outputs.version }}
           name: Aero Gallery ${{ steps.assets.outputs.version }}
+          prerelease: ${{ steps.assets.outputs.prerelease == 'true' }}
           generate_release_notes: true
           files: |
             release-out/*.apk

@@ -145,6 +145,9 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // Unit testing (Mockito for Android framework types like Uri on JVM)
+    testImplementation("org.mockito:mockito-core:5.14.2")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
 }
