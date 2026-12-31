@@ -140,7 +140,8 @@ fun MainActivityOverlays(
                 },
                 onWipeVault = {
                     scope.launch {
-                        app.vaultRepository.wipeVault()
+                        val isDecoy = vaultRoute == "open_decoy"
+                        app.vaultRepository.wipeVault(isDecoy = isDecoy, masterKey = activeVaultKey)
                         activeVaultKey.fill(0)
                         onVaultKeyChange(null)
                         onVaultRouteChange(null)

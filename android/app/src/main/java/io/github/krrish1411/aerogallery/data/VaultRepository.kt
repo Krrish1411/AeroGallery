@@ -13,9 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.security.SecureRandom
-import java.util.UUID
 
 data class VaultEntry(
     val uuid: String,
@@ -33,9 +31,8 @@ data class VaultEntry(
 
 /**
  * Encrypted Aero Vault repository (`filesDir/.avlt/` + `.nomedia`).
- * Unified `.avlt/blobs/<uuid>/` layout (no real/ vs decoy/ folder leak),
- * AEAD-encrypted manifest files (`manifest_0.avlt`, `manifest_1.avlt`),
- * secure overwrite on wipe/delete, and streaming chunk decrypt.
+ * Unified `.avlt/blobs/<uuid>/` layout, atomic AEAD manifests with `.bak` recovery,
+ * key-copy isolation during import, full 256 KB chunk buffering, and decoy-isolated wipe.
  */
 class VaultRepository(private val context: Context) {
 
@@ -62,34 +59,29 @@ class VaultRepository(private val context: Context) {
 
         val realMasterKey = randomBytes(KEY_LEN)
         val realSlot = wrapSlot(pin.toByteArray(Charsets.UTF_8), realMasterKey, 0L)
+        val decoyMasterKey = randomBytes(KEY_LEN)
         val decoySlot = if (!decoyPin.isNullOrBlank()) {
-            val decoyMasterKey = randomBytes(KEY_LEN)
-            val slot = wrapSlot(decoyPin.toByteArray(Charsets.UTF_8), decoyMasterKey, 1L)
-            saveManifestList(decoyMasterKey, isDecoy = true, emptyList())
-            decoyMasterKey.fill(0)
-            slot
+            wrapSlot(decoyPin.toByteArray(Charsets.UTF_8), decoyMasterKey, 1L)
         } else {
             JSONObject()
                 .put("salt", b64(randomBytes(SALT_LEN)))
                 .put("nonce", b64(randomBytes(NONCE_LEN)))
                 .put("wrappedKey", b64(randomBytes(KEY_LEN + 16)))
         }
+        // Always initialize BOTH manifests so decoy existence is never leaked on disk.
+        VaultManifestOps.saveManifestList(vaultRoot, decoyMasterKey, isDecoy = true, emptyList(), rng)
+        decoyMasterKey.fill(0)
+
         val normalizedRec = VaultCryptoBridge.normalizeVaultRecoveryKey(recoveryKey).toByteArray(Charsets.UTF_8)
         val recoverySlot = wrapSlot(normalizedRec, realMasterKey, 2L)
 
         val hdr = JSONObject()
             .put("magic", "AGV2")
             .put("version", 2)
-            .put("pinLen", pin.length)
             .put("slots", JSONArray().put(realSlot).put(decoySlot).put(recoverySlot))
-        headerFile.writeText(hdr.toString())
-        saveManifestList(realMasterKey, isDecoy = false, emptyList())
+        VaultStorageHelpers.atomicWriteText(headerFile, hdr.toString())
+        VaultManifestOps.saveManifestList(vaultRoot, realMasterKey, isDecoy = false, emptyList(), rng)
         realMasterKey
-    }
-
-    fun configuredPinLength(): Int {
-        if (!headerFile.exists()) return 0
-        return runCatching { JSONObject(headerFile.readText()).optInt("pinLen", 0) }.getOrDefault(0)
     }
 
     suspend fun unlockWithSecret(secret: String): Pair<Boolean, ByteArray>? = withContext(Dispatchers.IO) {
@@ -117,81 +109,48 @@ class VaultRepository(private val context: Context) {
         null
     }
 
+    suspend fun changePin(currentPin: String, newPin: String, isDecoy: Boolean): Boolean = withContext(Dispatchers.IO) {
+        if (!headerFile.exists() || newPin.length < 6) return@withContext false
+        val unlocked = unlockWithSecret(currentPin) ?: return@withContext false
+        if (unlocked.first != isDecoy) {
+            unlocked.second.fill(0)
+            return@withContext false
+        }
+        val slotIdx = if (isDecoy) 1 else 0
+        val hdr = runCatching { JSONObject(headerFile.readText()) }.getOrNull() ?: run {
+            unlocked.second.fill(0)
+            return@withContext false
+        }
+        val slots = hdr.optJSONArray("slots") ?: run {
+            unlocked.second.fill(0)
+            return@withContext false
+        }
+        val newSlot = wrapSlot(newPin.toByteArray(Charsets.UTF_8), unlocked.second, slotIdx.toLong())
+        slots.put(slotIdx, newSlot)
+        hdr.put("slots", slots)
+        unlocked.second.fill(0)
+        VaultStorageHelpers.atomicWriteText(headerFile, hdr.toString())
+        true
+    }
+
     suspend fun importMediaToVault(
         sourceUri: Uri,
         displayName: String,
         masterKey: ByteArray,
         isDecoy: Boolean,
     ): VaultEntry? = withContext(Dispatchers.IO) {
-        runCatching {
-            blobsDir.mkdirs()
-            val uuid = UUID.randomUUID().toString()
-            val baseNonce = randomBytes(NONCE_LEN)
-            val encDir = File(blobsDir, uuid).apply { mkdirs() }
-            val mimeType = context.contentResolver.getType(sourceUri).orEmpty().ifBlank { "application/octet-stream" }
-            var chunkIndex = 0L
-            var totalBytes = 0L
-
-            context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                val buffer = ByteArray(CHUNK_SIZE)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read <= 0) break
-                    val chunkPlain = if (read == buffer.size) buffer else buffer.copyOf(read)
-                    val encrypted = VaultCryptoBridge.encryptVaultChunk(masterKey, baseNonce, uuid, chunkIndex, chunkPlain)
-                    File(encDir, "c_$chunkIndex.bin").writeBytes(encrypted)
-                    if (chunkPlain !== buffer) chunkPlain.fill(0)
-                    totalBytes += read
-                    chunkIndex++
-                }
-                buffer.fill(0)
-            } ?: return@withContext null
-
-            val entry = VaultEntry(
-                uuid = uuid,
-                displayName = displayName.ifBlank { "Vault Item" },
-                mimeType = mimeType,
-                sizeBytes = totalBytes,
-                addedAtMs = System.currentTimeMillis(),
-                nonceB64 = b64(baseNonce),
-                chunkCount = chunkIndex.toInt(),
-            )
-            val current = listEntries(masterKey, isDecoy).toMutableList()
-            current.add(0, entry)
-            saveManifestList(masterKey, isDecoy, current)
-            entry
-        }.getOrNull()
+        VaultManifestOps.importMediaBlocking(context, vaultRoot, blobsDir, sourceUri, displayName, masterKey, isDecoy, rng)
     }
 
-    suspend fun listEntries(masterKey: ByteArray, isDecoy: Boolean): List<VaultEntry> = withContext(Dispatchers.IO) {
-        val file = manifestFile(isDecoy)
-        if (!file.exists()) return@withContext emptyList()
-        runCatching {
-            val env = JSONObject(file.readText())
-            val nonce = unb64(env.getString("nonce"))
-            val ct = unb64(env.getString("ct"))
-            val aad = if (isDecoy) "MANIFEST_1" else "MANIFEST_0"
-            val plain = VaultCryptoBridge.decryptVaultChunk(masterKey, nonce, aad, 0L, ct)
-            val arr = JSONArray(String(plain, Charsets.UTF_8))
-            plain.fill(0)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    add(
-                        VaultEntry(
-                            uuid = o.getString("uuid"),
-                            displayName = o.getString("name"),
-                            mimeType = o.optString("mime", "image/jpeg"),
-                            sizeBytes = o.getLong("size"),
-                            addedAtMs = o.getLong("added"),
-                            nonceB64 = o.getString("nonce"),
-                            chunkCount = o.getInt("chunks"),
-                        ),
-                    )
-                }
-            }.sortedByDescending { it.addedAtMs }
-        }.getOrDefault(emptyList())
+    suspend fun listEntriesResult(masterKey: ByteArray, isDecoy: Boolean): VaultManifestResult = withContext(Dispatchers.IO) {
+        VaultManifestOps.listEntriesResult(vaultRoot, masterKey, isDecoy)
     }
+
+    suspend fun listEntries(masterKey: ByteArray, isDecoy: Boolean): List<VaultEntry> =
+        when (val res = listEntriesResult(masterKey, isDecoy)) {
+            is VaultManifestResult.Ok -> res.entries
+            is VaultManifestResult.Corrupt -> emptyList()
+        }
 
     suspend fun decryptThumbnailToRam(
         entry: VaultEntry,
@@ -215,7 +174,8 @@ class VaultRepository(private val context: Context) {
             BitmapFactory.decodeByteArray(plaintext, 0, plaintext.size, bounds)
             var sample = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDim) sample *= 2
-            BitmapFactory.decodeByteArray(plaintext, 0, plaintext.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            val bmp = BitmapFactory.decodeByteArray(plaintext, 0, plaintext.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            if (bmp != null) VaultStorageHelpers.applyExifOrientation(bmp, plaintext) else null
         } catch (_: Exception) {
             null
         } finally {
@@ -247,68 +207,39 @@ class VaultRepository(private val context: Context) {
         runCatching {
             val encDir = File(blobsDir, entry.uuid)
             encDir.walkBottomUp().forEach { f ->
-                if (f.isFile) secureOverwrite(f)
+                if (f.isFile) VaultStorageHelpers.secureOverwriteFile(f, rng)
                 f.delete()
             }
             val remaining = listEntries(masterKey, isDecoy).filterNot { it.uuid == entry.uuid }
-            saveManifestList(masterKey, isDecoy, remaining)
+            VaultManifestOps.saveManifestList(vaultRoot, masterKey, isDecoy, remaining, rng)
             true
         }.getOrDefault(false)
     }
 
-    suspend fun wipeVault() = withContext(Dispatchers.IO) {
-        vaultRoot.walkBottomUp().forEach { file ->
-            if (file.isFile && file.name != ".nomedia") secureOverwrite(file)
-            if (file != vaultRoot) file.delete()
-        }
-        ensureNoMedia()
-    }
-
-    private fun secureOverwrite(file: File) {
-        runCatching {
-            val len = file.length()
-            if (len <= 0L) return@runCatching
-            FileOutputStream(file).use { out ->
-                val buf = ByteArray(minOf(len, 64L * 1024L).toInt())
-                var remaining = len
-                while (remaining > 0L) {
-                    rng.nextBytes(buf)
-                    val writeLen = minOf(remaining, buf.size.toLong()).toInt()
-                    out.write(buf, 0, writeLen)
-                    remaining -= writeLen
+    suspend fun wipeVault(isDecoy: Boolean = false, masterKey: ByteArray = ByteArray(0)) = withContext(Dispatchers.IO) {
+        if (isDecoy) {
+            val entries = if (masterKey.isNotEmpty()) listEntries(masterKey, isDecoy = true) else emptyList()
+            entries.forEach { entry ->
+                File(blobsDir, entry.uuid).walkBottomUp().forEach { f ->
+                    if (f.isFile) VaultStorageHelpers.secureOverwriteFile(f, rng)
+                    f.delete()
                 }
-                buf.fill(0)
-                out.flush()
-                out.fd.sync()
             }
+            val m1 = VaultManifestOps.manifestFile(vaultRoot, isDecoy = true)
+            val m1Bak = File(vaultRoot, "${m1.name}.bak")
+            if (m1.exists()) { VaultStorageHelpers.secureOverwriteFile(m1, rng); m1.delete() }
+            if (m1Bak.exists()) { VaultStorageHelpers.secureOverwriteFile(m1Bak, rng); m1Bak.delete() }
+            if (masterKey.isNotEmpty() && masterKey.any { it != 0.toByte() }) {
+                VaultManifestOps.saveManifestList(vaultRoot, masterKey, isDecoy = true, emptyList(), rng)
+            }
+        } else {
+            vaultRoot.walkBottomUp().forEach { file ->
+                if (file.isFile && file.name != ".nomedia") VaultStorageHelpers.secureOverwriteFile(file, rng)
+                if (file != vaultRoot) file.delete()
+            }
+            ensureNoMedia()
         }
     }
-
-    private fun saveManifestList(masterKey: ByteArray, isDecoy: Boolean, entries: List<VaultEntry>) {
-        val arr = JSONArray()
-        entries.forEach { e ->
-            arr.put(
-                JSONObject()
-                    .put("uuid", e.uuid)
-                    .put("name", e.displayName)
-                    .put("mime", e.mimeType)
-                    .put("size", e.sizeBytes)
-                    .put("added", e.addedAtMs)
-                    .put("nonce", e.nonceB64)
-                    .put("chunks", e.chunkCount),
-            )
-        }
-        val plain = arr.toString().toByteArray(Charsets.UTF_8)
-        val nonce = randomBytes(NONCE_LEN)
-        val aad = if (isDecoy) "MANIFEST_1" else "MANIFEST_0"
-        val ct = VaultCryptoBridge.encryptVaultChunk(masterKey, nonce, aad, 0L, plain)
-        plain.fill(0)
-        val env = JSONObject().put("nonce", b64(nonce)).put("ct", b64(ct))
-        manifestFile(isDecoy).writeText(env.toString())
-    }
-
-    private fun manifestFile(isDecoy: Boolean): File =
-        File(vaultRoot, if (isDecoy) "manifest_1.avlt" else "manifest_0.avlt")
 
     private fun wrapSlot(secret: ByteArray, masterKey: ByteArray, slotId: Long): JSONObject {
         val salt = randomBytes(SALT_LEN)
@@ -320,8 +251,7 @@ class VaultRepository(private val context: Context) {
     }
 
     private fun ensureNoMedia() {
-        vaultRoot.mkdirs()
-        blobsDir.mkdirs()
+        vaultRoot.mkdirs(); blobsDir.mkdirs()
         val noMedia = File(vaultRoot, ".nomedia")
         if (!noMedia.exists()) noMedia.createNewFile()
     }
@@ -334,7 +264,6 @@ class VaultRepository(private val context: Context) {
         private const val KEY_LEN = 32
         private const val SALT_LEN = 16
         private const val NONCE_LEN = 24
-        private const val CHUNK_SIZE = 256 * 1024
-        private const val MAX_RAM_PREVIEW_BYTES = 16 * 1024 * 1024
+        private const val MAX_RAM_PREVIEW_BYTES = 32 * 1024 * 1024
     }
 }

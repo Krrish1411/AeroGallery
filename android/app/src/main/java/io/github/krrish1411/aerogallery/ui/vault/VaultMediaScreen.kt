@@ -2,9 +2,11 @@ package io.github.krrish1411.aerogallery.ui.vault
 
 import android.app.Activity
 import android.graphics.Bitmap
+import android.provider.MediaStore
 import android.util.LruCache
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,16 +24,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,40 +52,66 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.VaultEntry
+import io.github.krrish1411.aerogallery.data.VaultManifestResult
 import io.github.krrish1411.aerogallery.data.VaultRepository
+import io.github.krrish1411.aerogallery.data.formatBytes
+import io.github.krrish1411.aerogallery.platform.BiometricStrongHelper
 import io.github.krrish1411.aerogallery.platform.VaultLockGuard
-import io.github.krrish1411.aerogallery.ui.components.HoldToConfirmButton
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
+import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlinx.coroutines.launch
 
 /**
- * Encrypted Vault Media Screen (Phase 3 Task 3.4).
- * Plausible deniability invariant: renders 100% identical chrome & text for
- * Real and Decoy sessions. Uses `FLAG_SECURE`, `VaultLockGuard` picker guard,
- * and RAM-only `LruCache` wiped + zeroized on exit.
+ * Encrypted Vault Media Screen.
+ * Plausible deniability invariant: identical chrome & text for Real and Decoy sessions.
  */
 @Composable
 fun VaultMediaScreen(
     vaultRepository: VaultRepository,
     masterKey: ByteArray,
     isDecoySession: Boolean,
+    pendingImports: List<MediaItem> = emptyList(),
+    onPendingImportsConsumed: () -> Unit = {},
     onLockAndExit: () -> Unit,
     onWipeVault: () -> Unit,
     onNotify: (String) -> Unit,
 ) {
     val colors = Aero.colors
-    val activity = LocalContext.current as? Activity
+    val context = LocalContext.current
+    val activity = context as? Activity
     val scope = rememberCoroutineScope()
 
     val ramThumbCache = remember { LruCache<String, Bitmap>(24) }
     var entries by remember { mutableStateOf<List<VaultEntry>>(emptyList()) }
+    var manifestError by remember { mutableStateOf<String?>(null) }
     var selectedEntry by remember { mutableStateOf<VaultEntry?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+
+    val deleteOriginalLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            onNotify("Original removed from Gallery")
+        } else {
+            onNotify("Copied to Vault — original is still visible in Gallery")
+        }
+    }
+
+    suspend fun reloadEntries() {
+        when (val res = vaultRepository.listEntriesResult(masterKey, isDecoySession)) {
+            is VaultManifestResult.Ok -> { entries = res.entries; manifestError = null }
+            is VaultManifestResult.Corrupt -> { manifestError = res.error }
+        }
+    }
 
     DisposableEffect(Unit) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -91,19 +122,48 @@ fun VaultMediaScreen(
         }
     }
 
-    LaunchedEffect(isDecoySession) {
-        entries = vaultRepository.listEntries(masterKey, isDecoySession)
+    LaunchedEffect(isDecoySession) { reloadEntries() }
+
+    LaunchedEffect(pendingImports, isDecoySession) {
+        if (pendingImports.isNotEmpty() && !isDecoySession) {
+            var imported = 0
+            val urisToDelete = mutableListOf<android.net.Uri>()
+            for (item in pendingImports) {
+                val added = vaultRepository.importMediaToVault(item.contentUri, item.displayName, masterKey, false)
+                if (added != null) {
+                    imported++
+                    if (item.contentUri.authority == MediaStore.AUTHORITY) urisToDelete.add(item.contentUri)
+                }
+            }
+            onPendingImportsConsumed()
+            reloadEntries()
+            onNotify("Encrypted $imported item(s) to Vault")
+            if (urisToDelete.isNotEmpty()) {
+                runCatching {
+                    val pi = MediaStore.createDeleteRequest(context.contentResolver, urisToDelete)
+                    deleteOriginalLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                }
+            }
+        }
     }
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         VaultLockGuard.markFilePickerClosed()
         if (uri != null) {
             scope.launch {
-                val name = uri.lastPathSegment?.substringAfterLast('/') ?: "vault_item"
-                val added = vaultRepository.importMediaToVault(uri, name, masterKey, isDecoySession)
+                val added = vaultRepository.importMediaToVault(uri, "", masterKey, isDecoySession)
                 if (added != null) {
-                    entries = vaultRepository.listEntries(masterKey, isDecoySession)
-                    onNotify("Encrypted & added to Vault")
+                    reloadEntries()
+                    if (uri.authority == MediaStore.AUTHORITY) {
+                        val launched = runCatching {
+                            val pi = MediaStore.createDeleteRequest(context.contentResolver, listOf(uri))
+                            deleteOriginalLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                            true
+                        }.getOrDefault(false)
+                        if (!launched) onNotify("Copied to Vault — original is still visible in Gallery")
+                    } else {
+                        onNotify("Copied to Vault — original is still visible in Gallery")
+                    }
                 } else {
                     onNotify("Could not import item")
                 }
@@ -111,9 +171,7 @@ fun VaultMediaScreen(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().background(colors.bgCanvas).statusBarsPadding().navigationBarsPadding(),
-    ) {
+    Column(modifier = Modifier.fillMaxSize().background(colors.bgCanvas).statusBarsPadding().navigationBarsPadding()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -129,8 +187,9 @@ fun VaultMediaScreen(
                 IconButton(onClick = {
                     VaultLockGuard.markFilePickerOpened()
                     importPicker.launch(arrayOf("image/*", "video/*"))
-                }) {
-                    Icon(Icons.Outlined.Add, contentDescription = "Import to Vault", tint = colors.textPrimary)
+                }) { Icon(Icons.Outlined.Add, contentDescription = "Import to Vault", tint = colors.textPrimary) }
+                IconButton(onClick = { showSettings = true }) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "Vault Settings", tint = colors.textPrimary)
                 }
                 IconButton(onClick = onLockAndExit) {
                     Icon(Icons.Outlined.Lock, contentDescription = "Lock Now", tint = colors.accent)
@@ -139,18 +198,18 @@ fun VaultMediaScreen(
         }
 
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(AeroTokens.RadiusCard))
-                .background(colors.bgSurface)
-                .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(AeroTokens.RadiusCard)).background(colors.bgSurface)
+                .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard)).padding(14.dp),
         ) {
-            Text("Protected Session Active", style = MaterialTheme.typography.titleMedium, color = colors.success)
+            Text(
+                text = if (manifestError != null) "Manifest Error" else "Protected Session Active",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (manifestError != null) colors.danger else colors.success,
+            )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "FLAG_SECURE active · RAM-only thumbnail buffer · XChaCha20-Poly1305 encrypted store.",
+                text = manifestError ?: "FLAG_SECURE active · RAM-only thumbnail buffer · XChaCha20-Poly1305 encrypted store.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary,
             )
@@ -173,34 +232,55 @@ fun VaultMediaScreen(
                 items(entries, key = { it.uuid }) { entry ->
                     var thumb by remember(entry.uuid) { mutableStateOf(ramThumbCache.get(entry.uuid)) }
                     LaunchedEffect(entry.uuid) {
-                        if (thumb == null) {
+                        if (thumb == null && !entry.isVideo) {
                             val bmp = vaultRepository.decryptThumbnailToRam(entry, masterKey)
-                            if (bmp != null) {
-                                ramThumbCache.put(entry.uuid, bmp)
-                                thumb = bmp
-                            }
+                            if (bmp != null) { ramThumbCache.put(entry.uuid, bmp); thumb = bmp }
                         }
                     }
                     Box(
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(AeroTokens.RadiusGridThumb))
-                            .background(colors.bgSurfaceAlt)
-                            .clickable { selectedEntry = entry },
+                        modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(AeroTokens.RadiusGridThumb))
+                            .background(colors.bgSurfaceAlt).clickable { selectedEntry = entry },
                         contentAlignment = Alignment.Center,
                     ) {
                         val bmp = thumb
                         if (bmp != null) {
                             Image(bitmap = bmp.asImageBitmap(), contentDescription = entry.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else if (entry.isVideo) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(modifier = Modifier.size(36.dp).clip(CircleShape).background(colors.accent.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Video", tint = colors.accent)
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(formatBytes(entry.sizeBytes), style = MaterialTheme.typography.labelSmall.tnum(), color = colors.textSecondary)
+                            }
                         }
                     }
                 }
             }
         }
+    }
 
-        Box(modifier = Modifier.padding(16.dp)) {
-            HoldToConfirmButton(label = "Hold to Wipe Vault", icon = Icons.Outlined.DeleteForever, onConfirmed = onWipeVault)
-        }
+    if (showSettings) {
+        VaultSettingsSheet(
+            vaultRepository = vaultRepository,
+            isDecoySession = isDecoySession,
+            onEnrollBiometric = {
+                val fa = activity as? FragmentActivity
+                if (fa != null) {
+                    BiometricStrongHelper.authenticateStrong(
+                        activity = fa,
+                        title = "Enable Fingerprint Unlock",
+                        subtitle = "Verify strong biometric to link with Vault",
+                        onSuccess = { onNotify("Biometric unlock updated") },
+                        onFallbackPin = { onNotify("Biometric cancelled") },
+                        onError = { msg -> onNotify(msg) },
+                    )
+                }
+            },
+            onWipeConfirmed = onWipeVault,
+            onNotify = onNotify,
+            onDismiss = { showSettings = false },
+        )
     }
 
     selectedEntry?.let { entry ->
@@ -221,7 +301,7 @@ fun VaultMediaScreen(
                     if (ok) {
                         ramThumbCache.remove(entry.uuid)
                         selectedEntry = null
-                        entries = vaultRepository.listEntries(masterKey, isDecoySession)
+                        reloadEntries()
                         onNotify("Item securely deleted from Vault")
                     } else {
                         onNotify("Could not delete item")
