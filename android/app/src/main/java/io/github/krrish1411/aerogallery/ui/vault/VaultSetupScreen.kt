@@ -2,6 +2,8 @@ package io.github.krrish1411.aerogallery.ui.vault
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +38,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,10 +50,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import io.github.krrish1411.aerogallery.bridge.VaultCryptoBridge
+import io.github.krrish1411.aerogallery.data.VaultBackupManager
 import io.github.krrish1411.aerogallery.platform.BiometricStrongHelper
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
+import kotlinx.coroutines.launch
 
 /**
  * First-time Encrypted Vault Setup (Vault 2.0).
@@ -65,6 +70,16 @@ fun VaultSetupScreen(
     val colors = Aero.colors
     val context = LocalContext.current
     val activity = context as? Activity
+    val scope = rememberCoroutineScope()
+    var restoreMessage by remember { mutableStateOf<String?>(null) }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = VaultBackupManager.restoreEncryptedBackup(context, uri)
+                restoreMessage = if (ok) "Backup restored — go back and unlock with your PIN" else "Invalid .aerovault backup file"
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -113,6 +128,23 @@ fun VaultSetupScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary,
             )
+            Text(
+                text = "Your Vault is stored privately on this phone only. Uninstalling AeroGallery or clearing app data permanently erases Vault files unless you export an encrypted backup.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.warning,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(AeroTokens.RadiusCard))
+                    .background(colors.warning.copy(alpha = 0.12f))
+                    .border(1.dp, colors.warning.copy(alpha = 0.45f), RoundedCornerShape(AeroTokens.RadiusCard))
+                    .padding(12.dp),
+            )
+            OutlinedButton(
+                onClick = { restoreLauncher.launch(arrayOf("*/*")) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(AeroTokens.RadiusPill),
+            ) { Text("Restore Encrypted Backup (.aerovault)") }
+            restoreMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary) }
             if (!nativeReady) {
                 Text(
                     text = "Native Rust crypto library unavailable in this build. Vault setup is disabled to prevent insecure storage.",

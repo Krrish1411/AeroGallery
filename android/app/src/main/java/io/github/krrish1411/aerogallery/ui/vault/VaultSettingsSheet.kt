@@ -1,5 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.vault
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.krrish1411.aerogallery.data.VaultBackupManager
 import io.github.krrish1411.aerogallery.data.VaultRepository
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import kotlinx.coroutines.launch
@@ -47,7 +51,28 @@ fun VaultSettingsSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = Aero.colors
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = VaultBackupManager.exportEncryptedBackup(context, uri)
+                onNotify(if (ok) "Encrypted backup exported" else "Backup export failed")
+            }
+        }
+    }
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = VaultBackupManager.restoreEncryptedBackup(context, uri)
+                onNotify(if (ok) "Encrypted backup restored" else "Invalid backup archive")
+            }
+        }
+    }
     var showChangePin by remember { mutableStateOf(false) }
     var showWipeConfirm by remember { mutableStateOf(false) }
     var currentPin by remember { mutableStateOf("") }
@@ -86,6 +111,16 @@ fun VaultSettingsSheet(
                 Icon(Icons.Outlined.Fingerprint, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
                 Text("Re-enroll Fingerprint Unlock")
             }
+
+            OutlinedButton(
+                onClick = { exportBackupLauncher.launch("aero_vault_backup.aerovault") },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Export Encrypted Backup (.aerovault)") }
+
+            OutlinedButton(
+                onClick = { restoreBackupLauncher.launch(arrayOf("*/*")) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Restore Encrypted Backup") }
 
             Button(
                 onClick = { showWipeConfirm = true },
