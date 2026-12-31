@@ -5,12 +5,8 @@ import android.graphics.PointF
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,18 +38,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge.ParsedMediaMetadata
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge.RgbHistogram
 import io.github.krrish1411.aerogallery.data.MediaItem
-import io.github.krrish1411.aerogallery.ui.components.SvgHistogramChart
 import io.github.krrish1411.aerogallery.ui.editor.engine.AeroShaderPipeline
 import io.github.krrish1411.aerogallery.ui.editor.engine.CubeLutData
 import io.github.krrish1411.aerogallery.ui.editor.engine.CubeLutParser
@@ -117,7 +107,7 @@ fun PhotoEditorScreen(
     var editState by remember(item.id) { mutableStateOf(EditState()) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showLabelDialog by remember { mutableStateOf(false) }
-    var blurModeActive by remember { mutableStateOf(false) }
+    var blurModeActive by remember(item.id) { mutableStateOf(false) }
 
     val hasUnsavedEdits = undoStack.isNotEmpty() || markupItems.isNotEmpty() ||
         privacyStrokes.isNotEmpty() || selectedCropAspect != CropAspect.ORIGINAL
@@ -177,22 +167,20 @@ fun PhotoEditorScreen(
         delay(32L)
         withContext(Dispatchers.Default) {
             val rendered = AeroShaderPipeline.applyPreviewToBitmap(proxy, editState, lut, customCubeLut)
+            val afterCrop = PerspectiveCropTool.cropToAspect(rendered, selectedCropAspect)
+            if (afterCrop !== rendered && rendered !== proxy) rendered.recycle()
             val afterPrivacy = if (activeStrokes.isNotEmpty()) {
-                val blurred = PrivacyBrushTool.applyStrokes(rendered, activeStrokes)
-                if (blurred !== rendered && rendered !== proxy) rendered.recycle()
-                blurred
-            } else rendered
-            val afterMarkup = if (activeMarkup.isNotEmpty()) {
-                val marked = MarkupOverlayTool.renderMarkup(afterPrivacy, activeMarkup)
-                if (marked !== afterPrivacy && afterPrivacy !== proxy) afterPrivacy.recycle()
-                marked
-            } else afterPrivacy
-            val afterCrop = PerspectiveCropTool.cropToAspect(afterMarkup, selectedCropAspect)
-            if (afterCrop !== afterMarkup && afterMarkup !== proxy) afterMarkup.recycle()
-            val display = if (editState.frameEnabled && meta != null) {
-                ExifFrameRenderer.renderFrame(afterCrop, meta, editState.frameDarkTheme)
+                PrivacyBrushTool.applyStrokes(afterCrop, activeStrokes)
                     .also { if (it !== afterCrop && afterCrop !== proxy) afterCrop.recycle() }
             } else afterCrop
+            val afterMarkup = if (activeMarkup.isNotEmpty()) {
+                MarkupOverlayTool.renderMarkup(afterPrivacy, activeMarkup)
+                    .also { if (it !== afterPrivacy && afterPrivacy !== proxy) afterPrivacy.recycle() }
+            } else afterPrivacy
+            val display = if (editState.frameEnabled && meta != null) {
+                ExifFrameRenderer.renderFrame(afterMarkup, meta, editState.frameDarkTheme)
+                    .also { if (it !== afterMarkup && afterMarkup !== proxy) afterMarkup.recycle() }
+            } else afterMarkup
             previewBitmap = display
             if (showHistogram) histogram = AeroRustBridge.computeHistogram(display)
         }
@@ -258,39 +246,19 @@ fun PhotoEditorScreen(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .pointerInput(item.id, blurModeActive) {
-                    if (blurModeActive) {
-                        detectDragGestures { change, _ ->
-                            val cx = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            val cy = (change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            privacyStrokes.add(PrivacyStroke(PrivacyBrushMode.PIXELATE, 0.08f, listOf(NormalizedBrushPoint(cx, cy))))
-                            change.consume()
-                        }
-                    } else {
-                        detectTapGestures(onPress = { showOriginal = true; tryAwaitRelease(); showOriginal = false })
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            val displayBmp = if (showOriginal) proxyBitmap else previewBitmap
-            if (displayBmp != null) {
-                Image(bitmap = displayBmp.asImageBitmap(), contentDescription = item.displayName, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-            }
-            if (showOriginal) {
-                Box(
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
-                        .clip(RoundedCornerShape(AeroTokens.RadiusPill)).background(Color.Black.copy(alpha = 0.7f))
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                ) { Text("BEFORE", style = MaterialTheme.typography.labelSmall, color = Color.White) }
-            }
-            if (showHistogram) {
-                SvgHistogramChart(histogram = histogram, modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp))
-            }
-        }
+        EditorPreviewCanvas(
+            itemId = item.id,
+            displayName = item.displayName,
+            proxyBitmap = proxyBitmap,
+            previewBitmap = previewBitmap,
+            blurModeActive = blurModeActive,
+            showOriginal = showOriginal,
+            showHistogram = showHistogram,
+            histogram = histogram,
+            privacyStrokes = privacyStrokes,
+            onShowOriginalChange = { showOriginal = it },
+            modifier = Modifier.weight(1f),
+        )
 
         EditorControlsDock(
             category = category,
@@ -334,9 +302,7 @@ fun PhotoEditorScreen(
     if (showLabelDialog) {
         AddLabelDialog(
             onAdd = { txt ->
-                proxyBitmap?.let { bmp ->
-                    markupItems.add(MarkupItem.TextLabel(txt, PointF(bmp.width * 0.1f, bmp.height * 0.14f), android.graphics.Color.WHITE, 64f))
-                }
+                markupItems.add(MarkupItem.TextLabel(txt, PointF(0f, 0f), android.graphics.Color.WHITE, 0f, xNorm = 0.08f, yNorm = 0.14f, fontScale = 0.045f))
             },
             onDismiss = { showLabelDialog = false },
         )

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import io.github.krrish1411.aerogallery.ui.editor.engine.EditorCoordinateMapper
 
 enum class PrivacyBrushMode(val label: String) {
     BLUR("Blur"),
@@ -39,11 +40,12 @@ object PrivacyBrushTool {
         val minDim = minOf(result.width, result.height).toFloat()
 
         for (stroke in strokes) {
-            val block = when (stroke.mode) {
-                PrivacyBrushMode.BLUR -> 12
-                PrivacyBrushMode.PIXELATE -> 20
-                PrivacyBrushMode.MOSAIC -> 28
+            val strengthIdx = when (stroke.mode) {
+                PrivacyBrushMode.BLUR -> 0
+                PrivacyBrushMode.PIXELATE -> 1
+                PrivacyBrushMode.MOSAIC -> 2
             }
+            val block = EditorCoordinateMapper.computeScaledBlockSize(minDim.toInt(), strengthIdx)
             val r = (stroke.radiusNorm * minDim).toInt().coerceAtLeast(12)
             for (pt in stroke.points) {
                 val cx = (pt.cxNorm.coerceIn(0f, 1f) * result.width).toInt()

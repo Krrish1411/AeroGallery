@@ -66,7 +66,7 @@ fun BatchJxlConverterScreen(
     loadAlbumMediaIds: suspend (Long) -> Set<Long> = { emptySet() },
     onBack: () -> Unit,
     onNotify: (String) -> Unit,
-    onTrashOriginal: suspend (MediaItem) -> Boolean = { false },
+    onTrashOriginals: suspend (List<MediaItem>) -> Int = { 0 },
     onComplete: () -> Unit = {},
 ) {
     val colors = Aero.colors
@@ -215,12 +215,14 @@ fun BatchJxlConverterScreen(
                         job = scope.launch(Dispatchers.IO) {
                             var saved = 0L
                             var converted = 0
+                            var failedCount = 0
+                            val convertedOriginals = mutableListOf<MediaItem>()
                             batch.forEachIndexed { idx, item ->
                                 coroutineContext.ensureActive()
                                 val src = File(item.path)
                                 if (src.exists()) {
-                                    runCatching {
-                                        val bmp = ExifBitmapLoader.decodeOrientedBitmap(src.absolutePath, maxDimension = 8192) ?: return@runCatching
+                                    try {
+                                        val bmp = ExifBitmapLoader.decodeOrientedBitmap(src.absolutePath, maxDimension = 4096) ?: return@forEachIndexed
                                         val outName = "${src.nameWithoutExtension}_aero_opt.webp"
                                         val tempOut = File(context.cacheDir, outName)
                                         val format = if (quality >= 98) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
@@ -254,10 +256,14 @@ fun BatchJxlConverterScreen(
                                             if (uri != null) {
                                                 saved += src.length() - tempOut.length()
                                                 converted++
-                                                if (trashOrig) onTrashOriginal(item)
+                                                if (trashOrig) convertedOriginals.add(item)
                                             }
                                         }
                                         tempOut.delete()
+                                    } catch (_: OutOfMemoryError) {
+                                        failedCount++
+                                    } catch (_: Exception) {
+                                        failedCount++
                                     }
                                 }
                                 withContext(Dispatchers.Main) {
@@ -267,15 +273,18 @@ fun BatchJxlConverterScreen(
                                     currentFileName = item.displayName
                                 }
                             }
+                            if (trashOrig && convertedOriginals.isNotEmpty()) {
+                                onTrashOriginals(convertedOriginals)
+                            }
                             withContext(Dispatchers.Main) {
                                 processing = false
                                 onComplete()
-                                val msg = if (trashOrig) {
+                                val base = if (trashOrig) {
                                     "Saved ${formatBytes(saved)} across $converted file(s)"
                                 } else {
                                     "Created $converted WebP copies (originals kept)"
                                 }
-                                onNotify(msg)
+                                onNotify(if (failedCount > 0) "$base ($failedCount skipped)" else base)
                             }
                         }
                     },

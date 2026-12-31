@@ -1,8 +1,10 @@
 package io.github.krrish1411.aerogallery.ui.tools
 
+import android.app.RecoverableSecurityException
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
+import android.os.Build
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import io.github.krrish1411.aerogallery.data.MediaItem
@@ -18,6 +20,12 @@ import kotlin.math.abs
 enum class DateIssueKind(val badge: String) {
     MISSING_EXIF("EXIF Missing"),
     MISMATCH("Date Mismatch"),
+}
+
+enum class ExifFixResult {
+    FIXED,
+    NEEDS_WRITE_CONSENT,
+    FAILED,
 }
 
 data class DateFixCandidate(
@@ -47,7 +55,9 @@ object ExifDateScanner {
     ): List<DateFixCandidate> = withContext(Dispatchers.IO) {
         val eligible = media.filterNot { it.path.contains("/.avlt/") }
         val results = mutableListOf<DateFixCandidate>()
-        val parser = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US)
+        val parser = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply {
+            isLenient = false
+        }
 
         eligible.forEachIndexed { idx, item ->
             coroutineContext.ensureActive()
@@ -69,12 +79,12 @@ object ExifDateScanner {
         results
     }
 
-    suspend fun applyFix(context: Context, candidate: DateFixCandidate): Boolean = withContext(Dispatchers.IO) {
+    suspend fun applyFix(context: Context, candidate: DateFixCandidate): ExifFixResult = withContext(Dispatchers.IO) {
         val item = candidate.item
-        runCatching {
+        try {
             val wroteMetadata = if (!item.isVideo) {
                 val pfd = context.contentResolver.openFileDescriptor(item.contentUri, "rw")
-                    ?: return@withContext false
+                    ?: return@withContext ExifFixResult.FAILED
                 pfd.use { descriptor ->
                     val exif = ExifInterface(descriptor.fileDescriptor)
                     exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, candidate.exifDateString)
@@ -89,11 +99,21 @@ object ExifDateScanner {
                 }
                 context.contentResolver.update(item.contentUri, values, null, null) > 0
             }
-            if (!wroteMetadata) return@withContext false
+            if (!wroteMetadata) return@withContext ExifFixResult.FAILED
             runCatching { File(item.path).setLastModified(candidate.epochMs) }
             MediaScannerConnection.scanFile(context, arrayOf(item.path), null, null)
-            true
-        }.getOrDefault(false)
+            ExifFixResult.FIXED
+        } catch (e: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e is RecoverableSecurityException) {
+                ExifFixResult.NEEDS_WRITE_CONSENT
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ExifFixResult.NEEDS_WRITE_CONSENT
+            } else {
+                ExifFixResult.FAILED
+            }
+        } catch (_: Exception) {
+            ExifFixResult.FAILED
+        }
     }
 
     private fun detectIssue(
@@ -109,7 +129,7 @@ object ExifDateScanner {
             val exifEpoch = runCatching { parser.parse(exifRaw)?.time }.getOrNull() ?: return DateIssueKind.MISSING_EXIF
             return if (abs(exifEpoch - fileEpoch) > ONE_DAY_MS) DateIssueKind.MISMATCH else null
         } else {
-            val mediaMs = item.dateAddedSec * 1000L
+            val mediaMs = item.dateTakenSec * 1000L
             return if (mediaMs <= 0L || abs(mediaMs - fileEpoch) > ONE_DAY_MS) DateIssueKind.MISMATCH else null
         }
     }

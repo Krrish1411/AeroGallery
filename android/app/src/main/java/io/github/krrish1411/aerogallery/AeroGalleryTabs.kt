@@ -95,6 +95,7 @@ fun AeroGalleryTabsScaffold(
         }
     }
 
+    val onDeleteSelectedWithTrash = rememberDeleteSelectedWithTrashFallback(app, scope, snackbarHostState, refreshMedia)
     val activePerson = selectedPerson
     BackHandler(enabled = activePerson != null) { selectedPerson = null }
     if (activePerson != null) {
@@ -136,9 +137,7 @@ fun AeroGalleryTabsScaffold(
                     onFavoriteSelected = { selected ->
                         scope.launch { selected.forEach { app.mediaRepository.toggleFavorite(it.id, it.isFavorite) }; refreshMedia() }
                     },
-                    onDeleteSelected = { selected ->
-                        deleteSelectedWithTrashFallback(app, context, scope, selected, snackbarHostState, refreshMedia)
-                    },
+                    onDeleteSelected = onDeleteSelectedWithTrash,
                     onAddSelectedToAlbum = { pendingAlbumAddItems = it },
                     onMoveSelectedToVault = onQueueVaultImport,
                 )

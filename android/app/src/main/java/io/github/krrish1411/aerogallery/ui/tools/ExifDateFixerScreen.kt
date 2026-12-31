@@ -1,5 +1,10 @@
 package io.github.krrish1411.aerogallery.ui.tools
 
+import android.app.Activity
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
 import io.github.krrish1411.aerogallery.ui.components.AeroProgressBanner
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
@@ -80,6 +86,44 @@ fun ExifDateFixerScreen(
     var showConfirmDialog by remember { mutableStateOf(false) }
     var fixedCount by remember { mutableIntStateOf(0) }
     var fixTotal by remember { mutableIntStateOf(0) }
+    var pendingConsentBatch by remember { mutableStateOf<List<DateFixCandidate>>(emptyList()) }
+    var pendingAlreadyFixedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pendingOriginalTotal by remember { mutableIntStateOf(0) }
+
+    val writeConsentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val retryBatch = pendingConsentBatch
+        val alreadyFixed = pendingAlreadyFixedIds
+        val origTotal = pendingOriginalTotal
+        pendingConsentBatch = emptyList()
+        pendingAlreadyFixedIds = emptySet()
+        pendingOriginalTotal = 0
+        if (result.resultCode == Activity.RESULT_OK && retryBatch.isNotEmpty()) {
+            fixing = true
+            scope.launch {
+                val succeeded = alreadyFixed.toMutableSet()
+                retryBatch.forEachIndexed { idx, candidate ->
+                    currentName = candidate.item.displayName
+                    if (ExifDateScanner.applyFix(context, candidate) == ExifFixResult.FIXED) {
+                        succeeded.add(candidate.item.id)
+                    }
+                    fixedCount = alreadyFixed.size + idx + 1
+                }
+                candidates = candidates.filterNot { succeeded.contains(it.item.id) }
+                selectedIds = emptySet()
+                fixing = false
+                onComplete()
+                onNotify("Fixed ${succeeded.size} of $origTotal file(s)")
+            }
+        } else {
+            candidates = candidates.filterNot { alreadyFixed.contains(it.item.id) }
+            selectedIds = emptySet()
+            fixing = false
+            if (alreadyFixed.isNotEmpty()) onComplete()
+            onNotify("Fixed ${alreadyFixed.size} of $origTotal file(s)")
+        }
+    }
 
     LaunchedEffect(media) {
         scanning = true
@@ -209,10 +253,30 @@ fun ExifDateFixerScreen(
                             fixing = true; fixedCount = 0; fixTotal = batch.size
                             scope.launch {
                                 val succeededIds = mutableSetOf<Long>()
+                                val needsConsent = mutableListOf<DateFixCandidate>()
                                 batch.forEachIndexed { idx, candidate ->
                                     currentName = candidate.item.displayName
-                                    if (ExifDateScanner.applyFix(context, candidate)) succeededIds.add(candidate.item.id)
+                                    when (ExifDateScanner.applyFix(context, candidate)) {
+                                        ExifFixResult.FIXED -> succeededIds.add(candidate.item.id)
+                                        ExifFixResult.NEEDS_WRITE_CONSENT -> needsConsent.add(candidate)
+                                        ExifFixResult.FAILED -> Unit
+                                    }
                                     fixedCount = idx + 1
+                                }
+                                if (needsConsent.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    pendingConsentBatch = needsConsent
+                                    pendingAlreadyFixedIds = succeededIds
+                                    pendingOriginalTotal = batch.size
+                                    val sender = runCatching {
+                                        ScopedMediaWriter.createWriteIntentSender(
+                                            context,
+                                            needsConsent.map { it.item.contentUri },
+                                        )
+                                    }.getOrNull()
+                                    if (sender != null) {
+                                        writeConsentLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                                        return@launch
+                                    }
                                 }
                                 candidates = candidates.filterNot { succeededIds.contains(it.item.id) }
                                 selectedIds = emptySet()

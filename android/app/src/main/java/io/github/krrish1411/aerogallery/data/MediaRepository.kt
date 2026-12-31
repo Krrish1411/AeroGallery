@@ -121,7 +121,7 @@ class MediaRepository(
                             val dateAddedSec = cursor.getLong(addedIdx)
                             val dateModifiedSec = cursor.getLong(modIdx)
                             val dateTakenMs = if (takenIdx >= 0) cursor.getLong(takenIdx) else 0L
-                            val dateTakenSec = if (dateTakenMs > 0L) dateTakenMs / 1000L else minOf(dateModifiedSec, dateAddedSec)
+                            val dateTakenSec = computeEffectiveTimestampSec(dateTakenMs, dateModifiedSec, dateAddedSec)
                             results.add(
                                 MediaItem(
                                     id = id,
@@ -178,9 +178,17 @@ class MediaRepository(
         }.getOrNull()
     }
 
+    fun createUntrashRequest(items: List<MediaItem>): IntentSender? {
+        if (items.isEmpty()) return null
+        return runCatching {
+            MediaStore.createTrashRequest(context.contentResolver, items.map { it.contentUri }, false).intentSender
+        }.getOrNull()
+    }
+
     suspend fun moveToRecycleBin(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            val target = File(binDir, "${System.currentTimeMillis()}_${item.displayName}")
+            val safeName = File(item.displayName).name.replace(Regex("[/\\\\]"), "_")
+            val target = File(binDir, "${System.currentTimeMillis()}_${item.id}_$safeName")
             val copied = context.contentResolver.openInputStream(item.contentUri)?.use { input ->
                 target.outputStream().use { out -> input.copyTo(out) }
                 true
@@ -229,12 +237,15 @@ class MediaRepository(
             val ext = orig.extension.ifBlank { "jpg" }
             val nameWithoutExt = orig.nameWithoutExtension.ifBlank { "restored_${System.currentTimeMillis()}" }
             val finalName = if (orig.exists()) "${nameWithoutExt}_restored_${System.currentTimeMillis()}.$ext" else orig.name
-            val restoredUri = if (entry.mimeType.startsWith("video/", ignoreCase = true)) {
-                ScopedMediaWriter.insertVideo(context, finalName, entry.mimeType.ifBlank { "video/mp4" }) { out ->
+            val isVid = entry.mimeType.startsWith("video/", ignoreCase = true)
+            val defaultRel = if (isVid) "Movies/AeroGallery" else "Pictures/AeroGallery"
+            val relPath = extractRelativeFolderPath(entry.originalPath) ?: defaultRel
+            val restoredUri = if (isVid) {
+                ScopedMediaWriter.insertVideo(context, finalName, entry.mimeType.ifBlank { "video/mp4" }, relativePath = relPath) { out ->
                     binFile.inputStream().use { it.copyTo(out) }
                 }
             } else {
-                ScopedMediaWriter.insertImage(context, finalName, entry.mimeType.ifBlank { "image/jpeg" }) { out ->
+                ScopedMediaWriter.insertImage(context, finalName, entry.mimeType.ifBlank { "image/jpeg" }, relativePath = relPath) { out ->
                     binFile.inputStream().use { it.copyTo(out) }
                 }
             }
@@ -246,8 +257,13 @@ class MediaRepository(
     }
 
     suspend fun emptyRecycleBin() = withContext(Dispatchers.IO) {
-        binDir.listFiles()?.forEach { it.deleteRecursively() }
-        dao.clearBinTable()
+        val entries = dao.observeRecycleBin().first()
+        for (entry in entries) {
+            val f = File(entry.binFilePath)
+            if (!f.exists() || f.delete()) {
+                dao.deleteBinItem(entry.id)
+            }
+        }
     }
 
     suspend fun purgeExpiredBinItems(autoPurgeDays: Int) = withContext(Dispatchers.IO) {
@@ -272,5 +288,26 @@ class MediaRepository(
 
     fun getBinDirectorySizeBytes(): Long {
         return binDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    companion object {
+        fun computeEffectiveTimestampSec(
+            dateTakenMs: Long,
+            dateModifiedSec: Long,
+            dateAddedSec: Long,
+        ): Long = if (dateTakenMs > 0L) {
+            dateTakenMs / 1000L
+        } else {
+            listOf(dateModifiedSec, dateAddedSec).filter { it > 0L }.minOrNull() ?: 0L
+        }
+
+        fun extractRelativeFolderPath(originalPath: String): String? {
+            val marker = "/storage/emulated/0/"
+            val start = originalPath.indexOf(marker)
+            if (start < 0) return null
+            val rel = originalPath.substring(start + marker.length)
+            val slash = rel.lastIndexOf('/')
+            return if (slash > 0) rel.substring(0, slash) else null
+        }
     }
 }

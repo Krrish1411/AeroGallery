@@ -30,6 +30,9 @@ sealed interface MarkupItem {
         val position: PointF,
         override val colorArgb: Int,
         val textSizePx: Float = 42f,
+        val xNorm: Float? = null,
+        val yNorm: Float? = null,
+        val fontScale: Float? = null,
     ) : MarkupItem
 }
 
@@ -56,12 +59,16 @@ object MarkupOverlayTool {
                 }
 
                 is MarkupItem.TextLabel -> {
+                    val minDim = minOf(out.width, out.height).toFloat()
+                    val resolvedSize = if (item.fontScale != null) (item.fontScale * minDim).coerceAtLeast(18f) else item.textSizePx
+                    val resolvedX = if (item.xNorm != null) item.xNorm * out.width else item.position.x
+                    val resolvedY = if (item.yNorm != null) item.yNorm * out.height else item.position.y
                     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = item.colorArgb
-                        textSize = item.textSizePx
+                        textSize = resolvedSize
                         isFakeBoldText = true
                     }
-                    canvas.drawText(item.text, item.position.x, item.position.y, paint)
+                    canvas.drawText(item.text, resolvedX, resolvedY, paint)
                 }
             }
         }

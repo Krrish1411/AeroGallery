@@ -2,9 +2,6 @@ package io.github.krrish1411.aerogallery
 
 import android.app.Activity
 import android.view.WindowManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,33 +84,13 @@ fun MainActivityOverlays(
         onDispose { if (vaultActive) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
 
-    val trashLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            onViewerItemChange(null)
-            onRefreshMedia()
-            onNotify("Moved to system Trash")
-        }
-    }
-
-    val trashSingleItem: (MediaItem) -> Unit = { item ->
-        scope.launch {
-            val moved = app.mediaRepository.moveToRecycleBin(item)
-            if (moved) {
-                onViewerItemChange(null)
-                onRefreshMedia()
-                onNotify("Moved to Recycle Bin")
-            } else {
-                val sender = app.mediaRepository.createTrashRequest(listOf(item))
-                if (sender != null) {
-                    trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                } else {
-                    onNotify("Could not move item to Recycle Bin")
-                }
-            }
-        }
-    }
+    val trashCoordinator = rememberOverlayTrashCoordinator(
+        app = app,
+        scope = scope,
+        onViewerDismiss = { onViewerItemChange(null) },
+        onRefreshMedia = onRefreshMedia,
+        onNotify = onNotify,
+    )
 
     Box(
         modifier = Modifier
@@ -213,7 +190,7 @@ fun MainActivityOverlays(
                         }
                     },
                     onNotify = onNotify,
-                    onDelete = trashSingleItem,
+                    onDelete = trashCoordinator.trashSingleItem,
                 )
             }
             activeToolRoute == "link" -> LinkViewerScreen({ onToolRouteChange(null) }, onNotify)
@@ -221,7 +198,7 @@ fun MainActivityOverlays(
                 media = mediaItems,
                 onBack = { onToolRouteChange(null) },
                 onPreviewItem = { item -> if (item.isVideo) onPlayerTargetChange(item) else onViewerItemChange(item) },
-                onTrashItem = trashSingleItem,
+                onTrashItem = trashCoordinator.trashSingleItem,
             )
             activeToolRoute == "duplicates" -> DuplicatesScreen(
                 media = mediaItems,
@@ -229,13 +206,10 @@ fun MainActivityOverlays(
                 onPreviewItem = { item -> if (item.isVideo) onPlayerTargetChange(item) else onViewerItemChange(item) },
                 onTrashExtras = { extras ->
                     scope.launch {
-                        val sender = app.mediaRepository.createTrashRequest(extras)
-                        if (sender != null) {
-                            trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                        } else {
-                            extras.forEach { app.mediaRepository.moveToRecycleBin(it) }
+                        val trashed = trashCoordinator.trashOriginalsBatch(extras)
+                        if (trashed > 0) {
                             onRefreshMedia()
-                            onNotify("Trashed ${extras.size} duplicate(s)")
+                            onNotify("Trashed $trashed duplicate(s)")
                         }
                     }
                 },
@@ -243,28 +217,8 @@ fun MainActivityOverlays(
             activeToolRoute == "swipe" -> SmartSwipeCleanupScreen(
                 media = mediaItems,
                 onBack = { onToolRouteChange(null) },
-                onTrashItem = { item ->
-                    val moved = app.mediaRepository.moveToRecycleBin(item)
-                    if (moved) {
-                        onRefreshMedia()
-                        true
-                    } else {
-                        val sender = app.mediaRepository.createTrashRequest(listOf(item))
-                        if (sender != null) {
-                            trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                },
-                onRestoreLastTrashed = { item ->
-                    val entry = recycleBinItems.firstOrNull { it.originalPath == item.path }
-                    if (entry != null) {
-                        app.mediaRepository.restoreFromBin(entry)
-                        onRefreshMedia()
-                    }
-                },
+                onTrashItem = { item -> trashCoordinator.trashForSwipe(item) },
+                onRestoreLastTrashed = { item -> trashCoordinator.restoreLastTrashed(item, recycleBinItems) },
             )
             activeToolRoute == "jxl" -> BatchJxlConverterScreen(
                 media = mediaItems,
@@ -273,20 +227,7 @@ fun MainActivityOverlays(
                 loadAlbumMediaIds = { id -> app.database.dao().observeAlbumMediaIds(id).first().toSet() },
                 onBack = { onToolRouteChange(null) },
                 onNotify = onNotify,
-                onTrashOriginal = { item ->
-                    val moved = app.mediaRepository.moveToRecycleBin(item)
-                    if (moved) {
-                        true
-                    } else {
-                        val sender = app.mediaRepository.createTrashRequest(listOf(item))
-                        if (sender != null) {
-                            trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                },
+                onTrashOriginals = { items -> trashCoordinator.trashOriginalsBatch(items) },
                 onComplete = onRefreshMedia,
             )
             activeToolRoute == "date" -> ExifDateFixerScreen(

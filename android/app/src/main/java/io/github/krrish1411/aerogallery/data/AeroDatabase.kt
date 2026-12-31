@@ -113,7 +113,7 @@ interface AeroDao {
         HiddenFolderEntity::class,
     ],
     version = 1,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class AeroDatabase : RoomDatabase() {
     abstract fun dao(): AeroDao

@@ -1,6 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.photos
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -20,19 +21,32 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 
+private enum class MediaAccessState {
+    FULL,
+    PARTIAL,
+    DENIED,
+}
+
 /**
- * Empty state for [PhotosScreen] that detects missing media permissions and offers
- * a direct 1-tap "Grant Photo & Video Access" button (or App Settings fallback).
+ * Empty state for [PhotosScreen] supporting Android 14+ partial media access
+ * (`READ_MEDIA_VISUAL_USER_SELECTED`), full access, and explicit denial rationale
+ * without forcing an automatic redirect to system Settings.
  */
 @Composable
 internal fun PhotosEmptyState(
@@ -40,28 +54,63 @@ internal fun PhotosEmptyState(
 ) {
     val colors = Aero.colors
     val context = LocalContext.current
-    val requiredPerms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val activity = context as? Activity
+    val requiredPerms = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+        )
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+        )
+        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+
+    val fullPerms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
     } else {
         arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
-    val hasAccess = requiredPerms.any {
+
+    val hasFull = fullPerms.all {
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
+    val hasPartial = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+    val accessState = when {
+        hasFull -> MediaAccessState.FULL
+        hasPartial -> MediaAccessState.PARTIAL
+        else -> MediaAccessState.DENIED
+    }
+
+    var permanentlyDenied by remember { mutableStateOf(false) }
+
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
         if (result.values.any { it }) {
+            permanentlyDenied = false
             onPermissionGranted()
         } else {
-            runCatching {
-                context.startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.fromParts("package", context.packageName, null)
-                    },
-                )
+            val canShowRationale = activity != null && fullPerms.any {
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, it)
             }
+            permanentlyDenied = !canShowRationale
         }
+    }
+
+    val title = when (accessState) {
+        MediaAccessState.FULL -> "No media found"
+        MediaAccessState.PARTIAL -> "Limited photo access active — no matching selected items"
+        MediaAccessState.DENIED -> "Photo access needed"
+    }
+    val subtitle = when {
+        accessState == MediaAccessState.FULL -> "Try clearing your filter or search."
+        accessState == MediaAccessState.PARTIAL -> "Select more photos or grant full access so Aero Gallery can display them."
+        permanentlyDenied -> "Permission was denied permanently. Open App Settings to allow photo and video access."
+        else -> "Allow access so Aero Gallery can display your photos and videos."
     }
 
     Column(
@@ -70,25 +119,34 @@ internal fun PhotosEmptyState(
     ) {
         Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(44.dp))
         Spacer(Modifier.height(12.dp))
-        Text(
-            text = if (hasAccess) "No media found" else "Photo access needed",
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.textPrimary,
-        )
+        Text(text = title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
         Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (hasAccess) "Try clearing your filter or search." else "Allow access so Aero Gallery can display your photos and videos.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textSecondary,
-        )
-        if (!hasAccess) {
+        Text(text = subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+        if (accessState != MediaAccessState.FULL) {
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = { permLauncher.launch(requiredPerms) },
                 shape = RoundedCornerShape(AeroTokens.RadiusPill),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
             ) {
-                Text("Grant Photo & Video Access")
+                Text(if (accessState == MediaAccessState.PARTIAL) "Manage Selected Photos" else "Grant Photo & Video Access")
+            }
+            if (permanentlyDenied) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", context.packageName, null)
+                                },
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                ) {
+                    Text("Open App Settings")
+                }
             }
         }
     }

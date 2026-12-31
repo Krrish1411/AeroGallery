@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
-import android.media.MediaScannerConnection
 import androidx.exifinterface.media.ExifInterface
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge.ParsedMediaMetadata
 import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
@@ -35,7 +34,7 @@ object TiledFullResExporter {
         lutPreset: LutPreset? = null,
         customCube: CubeLutData? = null,
         metadata: ParsedMediaMetadata? = null,
-        overwriteOriginal: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") overwriteOriginal: Boolean = false,
         jpegQuality: Int = 94,
         markupItems: List<MarkupItem> = emptyList(),
         privacyStrokes: List<PrivacyStroke> = emptyList(),
@@ -64,11 +63,21 @@ object TiledFullResExporter {
             val afterAdvanced = AeroAdvancedEffects.applyAll(afterLut, state)
             if (afterAdvanced !== afterLut) afterLut.recycle()
 
-            val afterPrivacy = if (privacyStrokes.isNotEmpty()) {
-                val blurred = PrivacyBrushTool.applyStrokes(afterAdvanced, privacyStrokes)
-                if (blurred !== afterAdvanced) afterAdvanced.recycle()
-                blurred
+            val afterTransform = if (state.rotationDegrees != 0f || state.flipHorizontal) {
+                val transformed = PerspectiveCropTool.rotateAndFlip(afterAdvanced, state.rotationDegrees, state.flipHorizontal)
+                if (transformed !== afterAdvanced) afterAdvanced.recycle()
+                transformed
             } else afterAdvanced
+
+            // Apply crop BEFORE privacy/markup so normalized coordinates match the cropped preview 1:1.
+            val afterCrop = PerspectiveCropTool.cropToAspect(afterTransform, cropAspect)
+            if (afterCrop !== afterTransform) afterTransform.recycle()
+
+            val afterPrivacy = if (privacyStrokes.isNotEmpty()) {
+                val blurred = PrivacyBrushTool.applyStrokes(afterCrop, privacyStrokes)
+                if (blurred !== afterCrop) afterCrop.recycle()
+                blurred
+            } else afterCrop
 
             val afterMarkup = if (markupItems.isNotEmpty()) {
                 val marked = MarkupOverlayTool.renderMarkup(afterPrivacy, markupItems)
@@ -76,35 +85,13 @@ object TiledFullResExporter {
                 marked
             } else afterPrivacy
 
-            val afterTransform = if (state.rotationDegrees != 0f || state.flipHorizontal) {
-                val transformed = PerspectiveCropTool.rotateAndFlip(afterMarkup, state.rotationDegrees, state.flipHorizontal)
-                if (transformed !== afterMarkup) afterMarkup.recycle()
-                transformed
-            } else {
-                afterMarkup
-            }
-
-            val afterCrop = PerspectiveCropTool.cropToAspect(afterTransform, cropAspect)
-            if (afterCrop !== afterTransform) afterTransform.recycle()
-
             val finalBitmap = if (state.frameEnabled && metadata != null) {
-                val framed = ExifFrameRenderer.renderFrame(afterCrop, metadata, state.frameDarkTheme)
-                if (framed !== afterCrop) afterCrop.recycle()
+                val framed = ExifFrameRenderer.renderFrame(afterMarkup, metadata, state.frameDarkTheme)
+                if (framed !== afterMarkup) afterMarkup.recycle()
                 framed
-            } else {
-                afterCrop
-            }
+            } else afterMarkup
 
             val quality = jpegQuality.coerceIn(70, 100)
-            if (overwriteOriginal) {
-                sourceFile.outputStream().use { stream ->
-                    finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
-                }
-                finalBitmap.recycle()
-                MediaScannerConnection.scanFile(context, arrayOf(sourceFile.absolutePath), arrayOf("image/jpeg"), null)
-                return@withContext sourceFile
-            }
-
             val displayName = "${sourceFile.nameWithoutExtension}_aero_edit_${System.currentTimeMillis()}.jpg"
             val tempOut = File(context.cacheDir, displayName)
             tempOut.outputStream().use { stream ->
