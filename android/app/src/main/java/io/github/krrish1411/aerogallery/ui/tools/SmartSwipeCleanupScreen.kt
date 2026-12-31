@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +73,7 @@ fun SmartSwipeCleanupScreen(
     media: List<MediaItem>,
     onBack: () -> Unit,
     onTrashItem: suspend (MediaItem) -> Boolean,
-    onRestoreLastTrashed: suspend (MediaItem) -> Unit,
+    onRestoreLastTrashed: suspend (MediaItem) -> Boolean,
 ) {
     val colors = Aero.colors
     val context = LocalContext.current
@@ -80,9 +81,10 @@ fun SmartSwipeCleanupScreen(
     val scope = rememberCoroutineScope()
 
     val sessionDeck = remember { media.filterNot { it.path.contains("/.avlt/") } }
-    var currentIndex by remember { mutableIntStateOf(0) }
-    var cleanedBytes by remember { mutableLongStateOf(0L) }
+    var currentIndex by rememberSaveable { mutableIntStateOf(0) }
+    var cleanedBytes by rememberSaveable { mutableLongStateOf(0L) }
     var crossedThreshold by remember { mutableStateOf(false) }
+    var actionBusy by remember { mutableStateOf(false) }
     val dragX = remember { Animatable(0f) }
     val history = remember { mutableStateListOf<Triple<Int, MediaItem, Boolean>>() }
 
@@ -99,18 +101,30 @@ fun SmartSwipeCleanupScreen(
     }
 
     val commitSwipe: (MediaItem, Boolean) -> Unit = { item, trash ->
-        scope.launch {
-            dragX.animateTo(if (trash) -1200f else 1200f, spring(dampingRatio = 0.85f, stiffness = 420f))
-            if (trash) {
-                val moved = onTrashItem(item)
-                history.add(Triple(currentIndex, item, moved))
-                if (moved) cleanedBytes += item.sizeBytes
-            } else {
-                history.add(Triple(currentIndex, item, false))
+        if (!actionBusy) {
+            actionBusy = true
+            scope.launch {
+                try {
+                    dragX.animateTo(if (trash) -1200f else 1200f, spring(dampingRatio = 0.85f, stiffness = 420f))
+                    if (trash) {
+                        val moved = onTrashItem(item)
+                        if (!moved) {
+                            dragX.snapTo(0f)
+                            crossedThreshold = false
+                            return@launch
+                        }
+                        history.add(Triple(currentIndex, item, true))
+                        cleanedBytes += item.sizeBytes
+                    } else {
+                        history.add(Triple(currentIndex, item, false))
+                    }
+                    dragX.snapTo(0f)
+                    crossedThreshold = false
+                    currentIndex++
+                } finally {
+                    actionBusy = false
+                }
             }
-            dragX.snapTo(0f)
-            crossedThreshold = false
-            currentIndex++
         }
     }
 
@@ -131,13 +145,24 @@ fun SmartSwipeCleanupScreen(
                 }
             }
             IconButton(
-                enabled = history.isNotEmpty(),
+                enabled = history.isNotEmpty() && !actionBusy,
                 onClick = {
-                    val (prevIdx, item, wasTrashed) = history.removeAt(history.lastIndex)
-                    currentIndex = prevIdx
-                    if (wasTrashed) {
-                        cleanedBytes = (cleanedBytes - item.sizeBytes).coerceAtLeast(0L)
-                        scope.launch { onRestoreLastTrashed(item) }
+                    if (actionBusy || history.isEmpty()) return@IconButton
+                    actionBusy = true
+                    scope.launch {
+                        try {
+                            val (prevIdx, item, wasTrashed) = history.last()
+                            val restored = if (wasTrashed) onRestoreLastTrashed(item) else true
+                            if (restored) {
+                                history.removeAt(history.lastIndex)
+                                currentIndex = prevIdx
+                                if (wasTrashed) {
+                                    cleanedBytes = (cleanedBytes - item.sizeBytes).coerceAtLeast(0L)
+                                }
+                            }
+                        } finally {
+                            actionBusy = false
+                        }
                     }
                 },
             ) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = colors.textPrimary) }
@@ -216,9 +241,9 @@ fun SmartSwipeCleanupScreen(
 
         if (currentItem != null) {
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { commitSwipe(currentItem, true) }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Trash", tint = colors.danger) }
+                IconButton(enabled = !actionBusy, onClick = { commitSwipe(currentItem, true) }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Trash", tint = colors.danger) }
                 Text("${currentIndex + 1} / ${sessionDeck.size}", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.textSecondary)
-                IconButton(onClick = { commitSwipe(currentItem, false) }) { Icon(Icons.Outlined.Check, contentDescription = "Keep", tint = colors.success) }
+                IconButton(enabled = !actionBusy, onClick = { commitSwipe(currentItem, false) }) { Icon(Icons.Outlined.Check, contentDescription = "Keep", tint = colors.success) }
             }
         }
     }

@@ -209,7 +209,13 @@ fun LinkViewerScreen(
                     Text(msg, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                     Spacer(Modifier.height(6.dp))
                     TextButton(onClick = {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(inputUrl.trim()))) }
+                        val parsed = runCatching { Uri.parse(inputUrl.trim()) }.getOrNull()
+                        val scheme = parsed?.scheme?.lowercase()
+                        if (parsed != null && (scheme == "http" || scheme == "https")) {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, parsed)) }
+                        } else {
+                            fallbackMessage = "Only http:// and https:// links can be opened in a browser"
+                        }
                     }) { Text("Open in Browser") }
                 }
             }

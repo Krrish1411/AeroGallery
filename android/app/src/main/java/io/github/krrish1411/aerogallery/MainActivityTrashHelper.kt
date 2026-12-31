@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.RecycleBinEntity
@@ -15,13 +16,15 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal class OverlayTrashCoordinator(
     val trashSingleItem: (MediaItem) -> Unit,
     val requestSystemTrash: suspend (List<MediaItem>, Boolean) -> Boolean,
     val trashForSwipe: suspend (MediaItem) -> Boolean,
-    val restoreLastTrashed: suspend (MediaItem, List<RecycleBinEntity>) -> Unit,
+    val restoreLastTrashed: suspend (MediaItem, List<RecycleBinEntity>) -> Boolean,
     val trashOriginalsBatch: suspend (List<MediaItem>) -> Int,
 )
 
@@ -39,7 +42,8 @@ internal fun rememberOverlayTrashCoordinator(
 ): OverlayTrashCoordinator {
     var pendingTrashDeferred by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
     var pendingViewerDismiss by remember { mutableStateOf(false) }
-    var systemTrashedIds by remember { mutableStateOf(emptySet<Long>()) }
+    var systemTrashedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    val trashMutex = remember { Mutex() }
 
     val trashLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
@@ -64,25 +68,27 @@ internal fun rememberOverlayTrashCoordinator(
         if (items.isEmpty()) {
             true
         } else {
-            withContext(Dispatchers.Main) {
-                val sender = if (isTrash) {
-                    app.mediaRepository.createTrashRequest(items)
-                } else {
-                    app.mediaRepository.createUntrashRequest(items)
-                }
-                if (sender == null) {
-                    false
-                } else {
-                    val deferred = CompletableDeferred<Boolean>()
-                    pendingTrashDeferred = deferred
-                    pendingViewerDismiss = false
-                    runCatching {
-                        trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                    }.onFailure {
-                        pendingTrashDeferred = null
-                        deferred.complete(false)
+            trashMutex.withLock {
+                withContext(Dispatchers.Main) {
+                    val sender = if (isTrash) {
+                        app.mediaRepository.createTrashRequest(items)
+                    } else {
+                        app.mediaRepository.createUntrashRequest(items)
                     }
-                    deferred.await()
+                    if (sender == null) {
+                        false
+                    } else {
+                        val deferred = CompletableDeferred<Boolean>()
+                        pendingTrashDeferred = deferred
+                        pendingViewerDismiss = false
+                        runCatching {
+                            trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                        }.onFailure {
+                            pendingTrashDeferred = null
+                            deferred.complete(false)
+                        }
+                        deferred.await()
+                    }
                 }
             }
         }
@@ -115,23 +121,27 @@ internal fun rememberOverlayTrashCoordinator(
         } else {
             val accepted = requestSystemTrash(listOf(item), true)
             if (accepted) {
-                systemTrashedIds = systemTrashedIds + item.id
+                systemTrashedIds = (systemTrashedIds + item.id).distinct()
             }
             accepted
         }
     }
 
-    val restoreLastTrashed: suspend (MediaItem, List<RecycleBinEntity>) -> Unit = { item, recycleBinItems ->
+    val restoreLastTrashed: suspend (MediaItem, List<RecycleBinEntity>) -> Boolean = { item, recycleBinItems ->
         if (item.id in systemTrashedIds) {
             val restored = requestSystemTrash(listOf(item), false)
             if (restored) {
                 systemTrashedIds = systemTrashedIds - item.id
             }
+            restored
         } else {
             val entry = recycleBinItems.firstOrNull { it.originalPath == item.path }
             if (entry != null) {
-                app.mediaRepository.restoreFromBin(entry)
-                onRefreshMedia()
+                val ok = app.mediaRepository.restoreFromBin(entry)
+                if (ok) onRefreshMedia()
+                ok
+            } else {
+                false
             }
         }
     }
@@ -146,7 +156,7 @@ internal fun rememberOverlayTrashCoordinator(
                 if (app.mediaRepository.moveToRecycleBin(item)) movedCount++ else needSystemTrash.add(item)
             }
             if (needSystemTrash.isNotEmpty() && requestSystemTrash(needSystemTrash, true)) {
-                systemTrashedIds = systemTrashedIds + needSystemTrash.map { it.id }
+                systemTrashedIds = (systemTrashedIds + needSystemTrash.map { it.id }).distinct()
                 movedCount += needSystemTrash.size
             }
             movedCount

@@ -2,6 +2,7 @@ package io.github.krrish1411.aerogallery.ui.tools
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.exifinterface.media.ExifInterface
 import io.github.krrish1411.aerogallery.ui.editor.engine.ExifBitmapLoader
 import androidx.compose.foundation.background
@@ -121,6 +122,7 @@ fun BatchJxlConverterScreen(
 
     var job by remember { mutableStateOf<Job?>(null) }
     var processing by remember { mutableStateOf(false) }
+    BackHandler(enabled = processing) { job?.cancel(); processing = false; onNotify("Optimization cancelled") }
     var processedCount by remember { mutableIntStateOf(0) }
     var convertedCount by remember { mutableIntStateOf(0) }
     var savedBytesActual by remember { mutableLongStateOf(0L) }
@@ -222,44 +224,40 @@ fun BatchJxlConverterScreen(
                                 val src = File(item.path)
                                 if (src.exists()) {
                                     try {
-                                        val bmp = ExifBitmapLoader.decodeOrientedBitmap(src.absolutePath, maxDimension = 4096) ?: return@forEachIndexed
-                                        val outName = "${src.nameWithoutExtension}_aero_opt.webp"
-                                        val tempOut = File(context.cacheDir, outName)
-                                        val format = if (quality >= 98) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
-                                        tempOut.outputStream().use { stream ->
-                                            bmp.compress(format, quality, stream)
-                                        }
-                                        bmp.recycle()
-                                        runCatching {
-                                            val from = ExifInterface(src.absolutePath)
-                                            val to = ExifInterface(tempOut.absolutePath)
-                                            listOf(
-                                                ExifInterface.TAG_DATETIME_ORIGINAL,
-                                                ExifInterface.TAG_MAKE,
-                                                ExifInterface.TAG_MODEL,
-                                                ExifInterface.TAG_GPS_LATITUDE,
-                                                ExifInterface.TAG_GPS_LATITUDE_REF,
-                                                ExifInterface.TAG_GPS_LONGITUDE,
-                                                ExifInterface.TAG_GPS_LONGITUDE_REF,
-                                            ).forEach { tag -> from.getAttribute(tag)?.let { to.setAttribute(tag, it) } }
-                                            to.saveAttributes()
-                                        }
-                                        val decBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                        BitmapFactory.decodeFile(tempOut.absolutePath, decBounds)
-                                        val validOut = decBounds.outWidth > 0 && decBounds.outHeight > 0
-                                        if (validOut && tempOut.exists() && tempOut.length() in 1 until src.length()) {
-                                            val uri = ScopedMediaWriter.insertImage(
-                                                context = context,
-                                                displayName = outName,
-                                                mimeType = "image/webp",
-                                            ) { out -> tempOut.inputStream().use { it.copyTo(out) } }
-                                            if (uri != null) {
-                                                saved += src.length() - tempOut.length()
-                                                converted++
-                                                if (trashOrig) convertedOriginals.add(item)
+                                        val bmp = ExifBitmapLoader.decodeOrientedBitmap(src.absolutePath, maxDimension = 4096)
+                                        if (bmp == null) {
+                                            failedCount++
+                                        } else {
+                                            val outName = "${src.nameWithoutExtension}_aero_opt.webp"
+                                            val tempOut = File(context.cacheDir, outName)
+                                            val format = if (quality >= 98) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
+                                            tempOut.outputStream().use { stream -> bmp.compress(format, quality, stream) }
+                                            bmp.recycle()
+                                            runCatching {
+                                                val from = ExifInterface(src.absolutePath)
+                                                val to = ExifInterface(tempOut.absolutePath)
+                                                listOf(
+                                                    ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL,
+                                                    ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
+                                                    ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
+                                                ).forEach { tag -> from.getAttribute(tag)?.let { to.setAttribute(tag, it) } }
+                                                to.saveAttributes()
                                             }
+                                            val decBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                            BitmapFactory.decodeFile(tempOut.absolutePath, decBounds)
+                                            val validOut = decBounds.outWidth > 0 && decBounds.outHeight > 0
+                                            if (validOut && tempOut.exists() && tempOut.length() in 1 until src.length()) {
+                                                val uri = ScopedMediaWriter.insertImage(
+                                                    context = context, displayName = outName, mimeType = "image/webp",
+                                                ) { out -> tempOut.inputStream().use { it.copyTo(out) } }
+                                                if (uri != null) {
+                                                    saved += src.length() - tempOut.length()
+                                                    converted++
+                                                    if (trashOrig) convertedOriginals.add(item)
+                                                }
+                                            }
+                                            tempOut.delete()
                                         }
-                                        tempOut.delete()
                                     } catch (_: OutOfMemoryError) {
                                         failedCount++
                                     } catch (_: Exception) {
@@ -273,14 +271,15 @@ fun BatchJxlConverterScreen(
                                     currentFileName = item.displayName
                                 }
                             }
-                            if (trashOrig && convertedOriginals.isNotEmpty()) {
+                            coroutineContext.ensureActive()
+                            val trashedCount = if (trashOrig && convertedOriginals.isNotEmpty()) {
                                 onTrashOriginals(convertedOriginals)
-                            }
+                            } else 0
                             withContext(Dispatchers.Main) {
                                 processing = false
                                 onComplete()
                                 val base = if (trashOrig) {
-                                    "Saved ${formatBytes(saved)} across $converted file(s)"
+                                    "Saved ${formatBytes(saved)} across $converted file(s) ($trashedCount original(s) trashed)"
                                 } else {
                                     "Created $converted WebP copies (originals kept)"
                                 }
