@@ -147,6 +147,7 @@ fun AeroGalleryTabsScaffold(
                     folders = folders,
                     virtualAlbums = virtualAlbums,
                     onCreateVirtualAlbum = { name -> scope.launch { app.mediaRepository.createVirtualAlbum(name) } },
+                    onRenameVirtualAlbum = { id, name -> scope.launch { app.database.dao().renameVirtualAlbum(id, name) } },
                     onDeleteVirtualAlbum = { id -> scope.launch { app.mediaRepository.deleteVirtualAlbum(id) } },
                     onVaultPlaceholderClick = onOpenVault,
                     onFolderClick = { folder ->

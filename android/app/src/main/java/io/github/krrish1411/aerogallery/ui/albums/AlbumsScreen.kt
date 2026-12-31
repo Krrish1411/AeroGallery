@@ -74,6 +74,7 @@ fun AlbumsScreen(
     folders: List<FolderSummary>,
     virtualAlbums: List<VirtualAlbumEntity>,
     onCreateVirtualAlbum: (String) -> Unit,
+    onRenameVirtualAlbum: (Long, String) -> Unit = { _, _ -> },
     onDeleteVirtualAlbum: (Long) -> Unit,
     onVaultPlaceholderClick: () -> Unit,
     onFolderClick: (FolderSummary) -> Unit,
@@ -248,37 +249,14 @@ fun AlbumsScreen(
             if (virtualAlbums.isEmpty()) {
                 EmptyAlbumsState("Tap + to create a virtual album without duplicating files.")
             } else {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    virtualAlbums.forEach { album ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(AeroTokens.RadiusCard))
-                                .background(colors.bgSurfaceAlt)
-                                .clickable { onOpenVirtualAlbum(album) }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Outlined.Collections, contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
-                                Spacer(Modifier.size(12.dp))
-                                Text(album.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { onAddSampleToAlbum(album.id) }, modifier = Modifier.size(48.dp)) {
-                                    Icon(Icons.Outlined.Add, contentDescription = "Add to Album", tint = colors.accent)
-                                }
-                                IconButton(onClick = { onDeleteVirtualAlbum(album.id) }, modifier = Modifier.size(48.dp)) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete Album", tint = colors.textSecondary)
-                                }
-                            }
-                        }
-                    }
-                }
+                MyAlbumsSection(
+                    albums = virtualAlbums,
+                    bottomPadding = bottomContentPadding + navBottom,
+                    onOpenAlbum = onOpenVirtualAlbum,
+                    onAddPhotos = onAddSampleToAlbum,
+                    onRenameAlbum = onRenameVirtualAlbum,
+                    onDeleteAlbum = onDeleteVirtualAlbum,
+                )
             }
         }
     }

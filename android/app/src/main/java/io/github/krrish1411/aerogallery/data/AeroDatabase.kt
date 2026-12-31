@@ -70,8 +70,14 @@ interface AeroDao {
     @Query("DELETE FROM virtual_albums WHERE id = :albumId")
     suspend fun deleteVirtualAlbum(albumId: Long)
 
+    @Query("UPDATE virtual_albums SET name = :newName WHERE id = :albumId")
+    suspend fun renameVirtualAlbum(albumId: Long, newName: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addItemToAlbum(item: VirtualAlbumItemEntity)
+
+    @Query("DELETE FROM virtual_album_items WHERE albumId = :albumId AND mediaId = :mediaId")
+    suspend fun removeItemFromAlbum(albumId: Long, mediaId: Long)
 
     @Query("SELECT mediaId FROM virtual_album_items WHERE albumId = :albumId")
     fun observeAlbumMediaIds(albumId: Long): Flow<List<Long>>
@@ -80,7 +86,7 @@ interface AeroDao {
     fun observeRecycleBin(): Flow<List<RecycleBinEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertBinItem(item: RecycleBinEntity)
+    suspend fun insertBinItem(item: RecycleBinEntity): Long
 
     @Query("DELETE FROM recycle_bin WHERE id = :id")
     suspend fun deleteBinItem(id: Long)
@@ -122,7 +128,7 @@ abstract class AeroDatabase : RoomDatabase() {
                     context.applicationContext,
                     AeroDatabase::class.java,
                     "aero_gallery.db",
-                ).fallbackToDestructiveMigration().build().also { INSTANCE = it }
+                ).build().also { INSTANCE = it }
             }
         }
     }
