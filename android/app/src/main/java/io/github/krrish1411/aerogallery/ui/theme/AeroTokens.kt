@@ -17,9 +17,9 @@ object AeroTokens {
     val LightBorderHairline = Color(0xFFE5E7EB)
     val LightTextPrimary = Color(0xFF0F172A)
     val LightTextSecondary = Color(0xFF525866)
-    val LightDanger = Color(0xFFDC2626)
-    val LightSuccess = Color(0xFF059669)
-    val LightWarning = Color(0xFFD97706)
+    val LightDanger = Color(0xFFB91C1C)
+    val LightSuccess = Color(0xFF047857)
+    val LightWarning = Color(0xFF92400E)
 
     // True Pure AMOLED Dark Mode — Pitch Black OLED Canvas & Cards
     val DarkBgCanvas = Color(0xFF000000)

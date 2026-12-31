@@ -134,24 +134,30 @@ object ExifDateScanner {
         }
     }
 
-    private fun parseFilenameDateTime(name: String): Pair<String, String>? {
-        patternFull.find(name)?.let { m ->
-            val (y, mo, d, h, mi, s) = m.destructured
-            if (valid(y, mo, d)) return "$y:$mo:$d $h:$mi:$s" to "$y-$mo-$d $h:$mi"
+    internal fun parseFilenameDateTime(name: String): Pair<String, String>? {
+        val candidate = when {
+            patternFull.find(name) != null -> patternFull.find(name)!!.let { m ->
+                val (y, mo, d, h, mi, s) = m.destructured
+                if (valid(y, mo, d)) "$y:$mo:$d $h:$mi:$s" to "$y-$mo-$d $h:$mi" else null
+            }
+            patternScreenshot.find(name) != null -> patternScreenshot.find(name)!!.let { m ->
+                val (y, mo, d, h, mi, s) = m.destructured
+                if (valid(y, mo, d)) "$y:$mo:$d $h:$mi:$s" to "$y-$mo-$d $h:$mi" else null
+            }
+            patternDayOnly.find(name) != null -> patternDayOnly.find(name)!!.let { m ->
+                val (y, mo, d) = m.destructured
+                if (valid(y, mo, d)) "$y:$mo:$d 12:00:00" to "$y-$mo-$d" else null
+            }
+            patternIsoDay.find(name) != null -> patternIsoDay.find(name)!!.let { m ->
+                val (y, mo, d) = m.destructured
+                if (valid(y, mo, d)) "$y:$mo:$d 12:00:00" to "$y-$mo-$d" else null
+            }
+            else -> null
+        } ?: return null
+        val strictParser = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply {
+            isLenient = false
         }
-        patternScreenshot.find(name)?.let { m ->
-            val (y, mo, d, h, mi, s) = m.destructured
-            if (valid(y, mo, d)) return "$y:$mo:$d $h:$mi:$s" to "$y-$mo-$d $h:$mi"
-        }
-        patternDayOnly.find(name)?.let { m ->
-            val (y, mo, d) = m.destructured
-            if (valid(y, mo, d)) return "$y:$mo:$d 12:00:00" to "$y-$mo-$d"
-        }
-        patternIsoDay.find(name)?.let { m ->
-            val (y, mo, d) = m.destructured
-            if (valid(y, mo, d)) return "$y:$mo:$d 12:00:00" to "$y-$mo-$d"
-        }
-        return null
+        return if (runCatching { strictParser.parse(candidate.first) }.getOrNull() != null) candidate else null
     }
 
     private fun valid(y: String, mo: String, d: String): Boolean {

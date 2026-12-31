@@ -20,7 +20,7 @@
 - **Photo Editor & Batch WebP Optimizer:** Non-destructive preview & up-to-4096px export with filters, basic adjustments, real aspect-ratio center-crop, normalized drag-to-blur privacy brush, custom text labels, EXIF photo frames, unsaved-edits confirmation, and EXIF-preserving Batch WebP Optimizer.
 - **Hardware Video Player (Media3):** ExoPlayer with HLS/DASH support, audio focus & headphone-unplug pause, brightness/volume/2x-speed gestures, Controls Lock, Rotation Lock, PiP (auto-hides HUD, keeps playing), A–B loop, sleep timer, frame grab, and video trimmer.
 - **Zero-Trace Link Viewer:** Direct URL, MP4, WebM, HLS (`.m3u8`), and DASH (`.mpd`) streaming with zero disk caching and automatic cleanup on exit.
-- **Encrypted Aero Vault:** Chunked **XChaCha20-Poly1305** storage in app-private `.avlt/`, atomic AEAD manifests with `.bak` recovery, `Argon2id` PIN KDF (`32 MiB, t=3, p=1`), hardware fingerprint unlock (`BIOMETRIC_STRONG` only — zero device PIN fallback), offline recovery key, decoy vault slot with isolated wipe, persistent lockout backoff, `FLAG_SECURE`, and Vault Settings (`Change PIN`, `Re-enroll Fingerprint`, PIN-confirmed `Wipe`).
+- **Encrypted Aero Vault:** Chunked **XChaCha20-Poly1305** storage in app-private `.avlt/`, atomic AEAD manifests with `.bak` recovery, `Argon2id` PIN KDF (`32 MiB, t=3, p=1`), hardware fingerprint unlock (`BIOMETRIC_STRONG` only — zero device PIN fallback), offline recovery key, decoy vault slot with isolated wipe, persistent lockout backoff, `FLAG_SECURE`, encrypted `.aerovault` backup/restore, and Vault Settings (`Change PIN`, `Re-enroll Fingerprint`, PIN-confirmed `Wipe`).
 - **Albums, Info & Cleanup Tools:** Device Folders + scrollable My Albums (create, rename, confirmed delete, multi-select Add to Album), offline GPS coordinates with opt-in place-name lookup, live RGB histogram, SHA-256 checksum, Recycle Bin (crash-safe DB-before-delete insert), Heavy Media Breakdown, Duplicate Finder (resolution-ranked, blank-image variance guard, cached scan), isolated **Smart Swipe Cleanup**, and safe EXIF Date Fixer.
 
 ## Planned for v1.1+
@@ -41,7 +41,7 @@ Aero Gallery
 ├── rust/aero-gallery-core/   # OS-agnostic Rust engine (UniFFI): EXIF, XChaCha20 Vault,
 │                             #   Argon2id KDF, Hashing, JXL detection, DBSCAN
 ├── meta/app-status.json      # Opt-in update checker & notice feed
-└── .github/workflows/        # Cloud CI debug builds (lintDebug + assembleDebug)
+└── .github/workflows/        # Cloud CI debug builds (testDebugUnitTest + lintDebug + assembleDebug)
 ```
 
 ---

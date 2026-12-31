@@ -140,7 +140,7 @@ fun PhotosTopBar(
                         modifier = Modifier.weight(1f),
                     ) {
                         if (activeFolderName != null) {
-                            IconButton(onClick = onClearFolder, modifier = Modifier.size(40.dp)) {
+                            IconButton(onClick = onClearFolder, modifier = Modifier.size(44.dp)) {
                                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
                             }
                             Spacer(Modifier.width(2.dp))

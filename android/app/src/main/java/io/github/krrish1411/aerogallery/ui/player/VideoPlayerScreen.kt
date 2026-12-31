@@ -3,7 +3,6 @@ package io.github.krrish1411.aerogallery.ui.player
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
-import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.util.Rational
 import android.view.WindowManager
@@ -23,6 +22,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as Media3Item
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -67,11 +68,10 @@ fun VideoPlayerScreen(
             setMediaItem(Media3Item.fromUri(item.contentUri)); prepare(); playWhenReady = true
         }
     }
-    val initialBrightness = remember(activity) { activity?.window?.attributes?.screenBrightness ?: -1f }
-
-    val enhancer = remember(player) {
-        runCatching { LoudnessEnhancer(player.audioSessionId) }.getOrNull()
-    }
+    val initialBrightness = rememberSaveable { activity?.window?.attributes?.screenBrightness ?: -1f }
+    var audioSessionId by remember(player) { mutableIntStateOf(player.audioSessionId) }
+    val enhancer = rememberLoudnessEnhancer(audioSessionId)
+    val inPip = rememberInPipMode(activity)
 
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsLocked by remember { mutableStateOf(false) }
@@ -115,14 +115,15 @@ fun VideoPlayerScreen(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onAudioSessionIdChanged(newSessionId: Int) { audioSessionId = newSessionId }
+            override fun onPlayerError(error: PlaybackException) {
+                onNotify("Playback error: ${error.localizedMessage ?: "unsupported format"}")
             }
         }
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
-            runCatching { enhancer?.release() }
             activity?.window?.attributes = activity?.window?.attributes?.apply { screenBrightness = initialBrightness }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             player.release()
@@ -249,7 +250,7 @@ fun VideoPlayerScreen(
 
         VideoPlayerHud(
             title = item.displayName,
-            visible = controlsVisible && activity?.isInPictureInPictureMode != true,
+            visible = controlsVisible && !inPip,
             controlsLocked = controlsLocked,
             unlockPillVisible = unlockPillVisible,
             isPlaying = isPlaying,
@@ -306,7 +307,11 @@ fun VideoPlayerScreen(
                 val pos = player.currentPosition
                 when {
                     loopStartMs < 0 -> { loopStartMs = pos; onNotify("Loop A set") }
-                    loopEndMs < 0 -> { loopEndMs = pos; onNotify("A-B Loop active") }
+                    loopEndMs < 0 -> when {
+                        pos == loopStartMs -> onNotify("Loop B must be after Loop A")
+                        pos < loopStartMs -> { val prev = loopStartMs; loopStartMs = pos; loopEndMs = prev; onNotify("A-B Loop active") }
+                        else -> { loopEndMs = pos; onNotify("A-B Loop active") }
+                    }
                     else -> { loopStartMs = -1L; loopEndMs = -1L; onNotify("A-B Loop cleared") }
                 }
             },

@@ -107,7 +107,7 @@ class HardCacheManager(
 
     private fun evictOldestToTarget(targetBytes: Long) {
         val files = thumbCacheDir.listFiles()
-            ?.filter { it.isFile }
+            ?.filter { it.isFile && !it.name.endsWith(".tmp") }
             ?.sortedBy { it.lastModified() }
             ?: return
         var total = files.sumOf { it.length() }
@@ -116,7 +116,9 @@ class HardCacheManager(
             val len = file.length()
             if (file.delete()) total -= len
         }
-        _usageBytes.value = total.coerceAtLeast(0L) + computeDirectorySize(shareTmpDir)
+        _usageBytes.value = total.coerceAtLeast(0L) +
+            computeDirectorySize(crispCacheDir) +
+            computeDirectorySize(shareTmpDir)
     }
 
     suspend fun purgeAllCache(): Long = withContext(Dispatchers.IO) {

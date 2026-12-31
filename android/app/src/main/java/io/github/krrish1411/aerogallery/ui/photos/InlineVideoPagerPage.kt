@@ -46,6 +46,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem as Media3Item
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -104,6 +105,7 @@ fun InlineVideoPagerPage(
             val activity = context as? Activity
             val lifecycleOwner = LocalLifecycleOwner.current
             var isPlaying by remember(media.id) { mutableStateOf(true) }
+            var playbackError by remember(media.id) { mutableStateOf<String?>(null) }
             var positionMs by remember(media.id) { mutableLongStateOf(0L) }
             var durationMs by remember(media.id) { mutableLongStateOf(media.durationMs.coerceAtLeast(0L)) }
 
@@ -125,6 +127,11 @@ fun InlineVideoPagerPage(
                 val listener = object : Player.Listener {
                     override fun onIsPlayingChanged(playing: Boolean) {
                         isPlaying = playing
+                        if (playing) playbackError = null
+                    }
+                    override fun onPlayerError(error: PlaybackException) {
+                        playbackError = error.localizedMessage ?: "Playback failed"
+                        isPlaying = false
                     }
                 }
                 player.addListener(listener)
@@ -186,7 +193,7 @@ fun InlineVideoPagerPage(
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull() ?: continue
                                 val delta = change.positionChange()
-                                if (abs(delta.x) > 4f || abs(delta.y) > 4f) moved = true
+                                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
                                 if (!decided && moved) {
                                     if (abs(delta.y) > abs(delta.x) * 1.35f) {
                                         isVerticalDrag = true
@@ -255,6 +262,13 @@ fun InlineVideoPagerPage(
                 )
             }
 
+            if (playbackError != null) {
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(AeroTokens.RadiusCard)).background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(playbackError.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                }
+            }
             AnimatedVisibility(visible = doubleTapBadge != null, enter = fadeIn(), exit = fadeOut()) {
                 Box(
                     modifier = Modifier

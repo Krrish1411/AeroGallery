@@ -81,7 +81,7 @@ internal fun MyAlbumsSection(
                     Text(album.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 }
                 Box {
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.Outlined.MoreVert, contentDescription = "Album options", tint = colors.textSecondary)
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

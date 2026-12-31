@@ -26,9 +26,12 @@ internal suspend fun grabFrameToGallery(
 ): File? = withContext(Dispatchers.IO) {
     runCatching {
         val retriever = MediaMetadataRetriever()
-        retriever.setDataSource(videoPath)
-        val bmp = retriever.getFrameAtTime(positionUs, MediaMetadataRetriever.OPTION_CLOSEST)
-        retriever.release()
+        val bmp = try {
+            retriever.setDataSource(videoPath)
+            retriever.getFrameAtTime(positionUs, MediaMetadataRetriever.OPTION_CLOSEST)
+        } finally {
+            runCatching { retriever.release() }
+        }
         bmp ?: return@withContext null
         val src = File(videoPath)
         val displayName = "${src.nameWithoutExtension}_frame_${System.currentTimeMillis()}.png"

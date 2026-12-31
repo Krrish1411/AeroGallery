@@ -209,24 +209,21 @@ class LocalThumbFetcher(
         }
 
         internal fun writeAtomicWebp(bitmap: Bitmap, target: File, quality: Int): Long {
-            val tmp = File(target.parentFile, "${target.name}.tmp")
-            return runCatching {
+            val tmp = File(target.parentFile, "${target.name}.${Thread.currentThread().id}.${System.nanoTime()}.tmp")
+            return try {
                 FileOutputStream(tmp).use { out ->
                     bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, out)
                 }
                 if (tmp.exists() && tmp.length() > 0L) {
                     val len = tmp.length()
-                    if (tmp.renameTo(target)) len else {
-                        tmp.delete()
-                        0L
-                    }
+                    if (tmp.renameTo(target)) len else 0L
                 } else {
-                    tmp.delete()
                     0L
                 }
-            }.getOrElse {
-                tmp.delete()
+            } catch (_: Exception) {
                 0L
+            } finally {
+                if (tmp.exists()) tmp.delete()
             }
         }
     }

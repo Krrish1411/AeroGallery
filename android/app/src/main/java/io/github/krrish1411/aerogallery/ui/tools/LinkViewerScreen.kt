@@ -1,7 +1,9 @@
 package io.github.krrish1411.aerogallery.ui.tools
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.view.WindowManager
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,6 +48,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem as Media3Item
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -83,6 +89,8 @@ fun LinkViewerScreen(
 ) {
     val colors = Aero.colors
     val context = LocalContext.current
+    val activity = context as? Activity
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val ringCache = remember { RingStreamCache(context) }
     val cacheBytes by ringCache.usedBytes.collectAsState()
@@ -102,11 +110,13 @@ fun LinkViewerScreen(
     }
 
     val isVideoStream = remember(activeUrl, activeContentType) {
-        val url = activeUrl.orEmpty().lowercase()
+        val urlPath = activeUrl?.let { runCatching { Uri.parse(it).path?.lowercase().orEmpty() }.getOrDefault("") }.orEmpty()
         activeContentType.startsWith("video/") ||
-            url.endsWith(".mp4") || url.endsWith(".webm") ||
-            url.endsWith(".m3u8") || url.endsWith(".mpd") ||
-            url.endsWith(".mkv") || url.endsWith(".mov")
+            activeContentType.contains("mpegurl", ignoreCase = true) ||
+            activeContentType.contains("dash+xml", ignoreCase = true) ||
+            urlPath.endsWith(".mp4") || urlPath.endsWith(".webm") ||
+            urlPath.endsWith(".m3u8") || urlPath.endsWith(".mpd") ||
+            urlPath.endsWith(".mkv") || urlPath.endsWith(".mov")
     }
 
     Column(
@@ -227,6 +237,8 @@ fun LinkViewerScreen(
                             }
                             val httpFactory = DefaultHttpDataSource.Factory().setTransferListener(transferListener)
                             ExoPlayer.Builder(context)
+                                .setAudioAttributes(AudioAttributes.DEFAULT, true)
+                                .setHandleAudioBecomingNoisy(true)
                                 .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
                                 .build()
                                 .apply {
@@ -246,6 +258,19 @@ fun LinkViewerScreen(
                                 ringCache.purgeBeforeSegment(segIdx)
                                 delay(5_000L)
                             }
+                        }
+                        DisposableEffect(lifecycleOwner, player) {
+                            val observer = LifecycleEventObserver { _, event ->
+                                if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                                    player.pause()
+                                }
+                            }
+                            lifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                        }
+                        DisposableEffect(activity) {
+                            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
                         }
                         DisposableEffect(player) {
                             onDispose {

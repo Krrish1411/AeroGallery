@@ -10,7 +10,9 @@
 | **Hardware Biometric Wrap** | `AndroidKeyStore` `AES-256-GCM` | `setUserAuthenticationRequired(true)`, `setInvalidatedByBiometricEnrollment(true)` |
 | **Memory Hygiene** | Rust `zeroize` + Kotlin `.fill(0)` | Keys copied locally during import; evicted buffers and keys zeroed on lock/exit |
 
-> **Important Backup Warning:** Vault files live inside **app-private local storage** (`filesDir/.avlt/`). **Uninstalling Aero Gallery or clearing app data permanently deletes the Vault** unless you export or back up your files first.
+> **Important Backup Warning:** Vault files live inside **app-private local storage** (`filesDir/.avlt/`). **Uninstalling Aero Gallery or clearing app data permanently deletes the Vault** unless you export or create an encrypted `.aerovault` backup first.
+>
+> **Encrypted `.aerovault` Backup / Restore:** Exports a ZIP archive of the already-encrypted `filesDir/.avlt/` contents while excluding device-bound `bio.wrap` and transient `*.tmp` files. Restore enforces Zip-Slip path validation and archive size caps, performs an atomic directory swap, and locks the Vault so you must re-unlock with the backup PIN.
 
 ## 2. Strict Biometric Authentication Policy
 

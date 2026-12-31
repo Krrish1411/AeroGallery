@@ -16,14 +16,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +64,7 @@ fun HoldToConfirmButton(
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f) }
     val currentOnConfirmed by rememberUpdatedState(onConfirmed)
+    var showA11yConfirmDialog by remember { mutableStateOf(false) }
 
     val shape = RoundedCornerShape(AeroTokens.RadiusPill)
 
@@ -78,7 +83,7 @@ fun HoldToConfirmButton(
                 role = Role.Button
                 onClick(label = label) {
                     if (enabled) {
-                        currentOnConfirmed()
+                        showA11yConfirmDialog = true
                         true
                     } else {
                         false
@@ -145,5 +150,23 @@ fun HoldToConfirmButton(
                 maxLines = 1,
             )
         }
+    }
+
+    if (showA11yConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showA11yConfirmDialog = false },
+            containerColor = colors.bgSurface,
+            title = { Text(label, color = colors.textPrimary) },
+            text = { Text("Confirm this permanent action?", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showA11yConfirmDialog = false
+                    currentOnConfirmed()
+                }) { Text("Confirm", color = colors.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showA11yConfirmDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 }

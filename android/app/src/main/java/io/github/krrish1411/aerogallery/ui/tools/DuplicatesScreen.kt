@@ -60,8 +60,15 @@ import java.io.File
 import kotlin.coroutines.coroutineContext
 
 private object DuplicatesScanCache {
+    var cachedMediaSignature: Int = 0
     var exactGroups: List<List<MediaItem>>? = null
     var similarGroups: List<List<MediaItem>>? = null
+
+    fun invalidate() {
+        cachedMediaSignature = 0
+        exactGroups = null
+        similarGroups = null
+    }
 }
 
 /**
@@ -84,6 +91,11 @@ fun DuplicatesScreen(
     var groups by remember { mutableStateOf<List<List<MediaItem>>>(emptyList()) }
 
     LaunchedEffect(media, modeIndex) {
+        val mediaSig = DuplicateRankingHelper.mediaSignature(media)
+        if (DuplicatesScanCache.cachedMediaSignature != mediaSig) {
+            DuplicatesScanCache.invalidate()
+            DuplicatesScanCache.cachedMediaSignature = mediaSig
+        }
         val cached = if (modeIndex == 0) DuplicatesScanCache.exactGroups else DuplicatesScanCache.similarGroups
         if (cached != null) {
             groups = cached
@@ -117,9 +129,7 @@ fun DuplicatesScreen(
                     currentName = name
                 }
             }
-            rawGroups.map { grp ->
-                grp.sortedWith(compareByDescending<MediaItem> { it.width.toLong() * it.height.toLong() }.thenByDescending { it.sizeBytes })
-            }
+            rawGroups.map { grp -> DuplicateRankingHelper.rankDuplicates(grp) }
         }
         if (modeIndex == 0) DuplicatesScanCache.exactGroups = computed else DuplicatesScanCache.similarGroups = computed
         groups = computed
@@ -177,7 +187,10 @@ fun DuplicatesScreen(
                         DupItemRow(group.first(), "Keep", colors.success, onPreviewItem)
                         extras.forEach { dup -> DupItemRow(dup, "Extra", colors.textSecondary, onPreviewItem) }
                         Button(
-                            onClick = { onTrashExtras(extras) },
+                            onClick = {
+                                DuplicatesScanCache.invalidate()
+                                onTrashExtras(extras)
+                            },
                             shape = RoundedCornerShape(AeroTokens.RadiusPill),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.danger, contentColor = colors.onAccent),
                         ) { Text("Trash ${extras.size} Extra(s)") }
@@ -247,8 +260,7 @@ private fun computeFastDhash(path: String): Long? = runCatching {
     val tiny = Bitmap.createScaledBitmap(raw, 9, 8, true)
     if (tiny !== raw) raw.recycle()
     val gray = ByteArray(72)
-    var sum = 0.0
-    var sumSq = 0.0
+    val lumaSamples = DoubleArray(72)
     for (y in 0 until 8) {
         for (x in 0 until 9) {
             val px = tiny.getPixel(x, y)
@@ -256,15 +268,12 @@ private fun computeFastDhash(path: String): Long? = runCatching {
             val g = (px shr 8) and 0xFF
             val b = px and 0xFF
             val luma = (r * 77 + g * 150 + b * 29) shr 8
-            gray[y * 9 + x] = luma.toByte()
-            sum += luma
-            sumSq += luma * luma
+            val idx = y * 9 + x
+            gray[idx] = luma.toByte()
+            lumaSamples[idx] = luma.toDouble()
         }
     }
     tiny.recycle()
-    // Skip flat / blank uniform images (variance < 16) to avoid false duplicate matches.
-    val mean = sum / 72.0
-    val variance = (sumSq / 72.0) - (mean * mean)
-    if (variance < 16.0) return@runCatching null
+    if (!DuplicateRankingHelper.passesVarianceGuard(lumaSamples)) return@runCatching null
     VaultCryptoBridge.computeDhash9x8Safe(gray)
 }.getOrNull()

@@ -78,10 +78,10 @@ fun MediaViewerScreen(
     onOpenVideo: (MediaItem) -> Unit = onEditPlaceholder,
     onNotify: (String) -> Unit = {},
 ) {
-    if (items.isEmpty()) {
-        onBack()
-        return
+    LaunchedEffect(items.isEmpty()) {
+        if (items.isEmpty()) onBack()
     }
+    if (items.isEmpty()) return
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -126,13 +126,13 @@ fun MediaViewerScreen(
     ) {
         HorizontalPager(
             state = pagerState,
-            key = { page -> items[page].id },
+            key = { page -> items.getOrNull(page)?.id ?: "missing_$page" },
             userScrollEnabled = currentPageScale <= 1.02f,
             modifier = Modifier
                 .fillMaxSize()
                 .offset { IntOffset(0, dragOffsetY.coerceAtLeast(0f).roundToInt()) },
         ) { page ->
-            val media = items[page]
+            val media = items.getOrNull(page) ?: return@HorizontalPager
             if (media.isVideo) {
                 InlineVideoPagerPage(
                     media = media,
