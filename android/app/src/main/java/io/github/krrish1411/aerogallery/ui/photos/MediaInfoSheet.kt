@@ -68,6 +68,7 @@ fun MediaInfoSheet(
     var resolvedLat by remember(item.id) { mutableStateOf<Double?>(null) }
     var resolvedLon by remember(item.id) { mutableStateOf<Double?>(null) }
     var placeName by remember(item.id) { mutableStateOf<String?>(null) }
+    var lookingUpPlace by remember(item.id) { mutableStateOf(false) }
     var histogram by remember(item.id) { mutableStateOf<RgbHistogram?>(null) }
     var showRawTags by remember { mutableStateOf(false) }
     var sha256 by remember(item.id) { mutableStateOf<String?>(null) }
@@ -93,14 +94,7 @@ fun MediaInfoSheet(
             metadata = parsed
             resolvedLat = lat
             resolvedLon = lon
-            if (lat != null && lon != null) {
-                placeName = runCatching {
-                    @Suppress("DEPRECATION")
-                    val list = Geocoder(context, Locale.getDefault()).getFromLocation(lat!!, lon!!, 1)
-                    val addr = list?.firstOrNull()
-                    listOfNotNull(addr?.subLocality, addr?.locality, addr?.adminArea).joinToString(", ").ifBlank { null }
-                }.getOrNull()
-            }
+            // Offline-first invariant: NEVER auto-call Geocoder on open.
             if (!item.isVideo) {
                 val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
                 val bmp = BitmapFactory.decodeFile(item.path, opts)
@@ -162,6 +156,25 @@ fun MediaInfoSheet(
                     val coords = "%.6f, %.6f".format(lat, lon)
                     placeName?.let { InfoRow("Location", it) }
                     InfoRow("GPS", coords)
+                    if (placeName == null) {
+                        TextButton(
+                            enabled = !lookingUpPlace,
+                            onClick = {
+                                lookingUpPlace = true
+                                scope.launch {
+                                    placeName = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            @Suppress("DEPRECATION")
+                                            val list = Geocoder(context, Locale.getDefault()).getFromLocation(lat, lon, 1)
+                                            val addr = list?.firstOrNull()
+                                            listOfNotNull(addr?.subLocality, addr?.locality, addr?.adminArea).joinToString(", ").ifBlank { "Place unavailable" }
+                                        }.getOrDefault("Offline — could not resolve place")
+                                    }
+                                    lookingUpPlace = false
+                                }
+                            },
+                        ) { Text(if (lookingUpPlace) "Looking up..." else "Look up place name (uses internet)") }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { copyTextToClipboard(context, "GPS", coords); copiedLabel = "GPS copied" }) { Text("Copy Coords") }
                         TextButton(onClick = {

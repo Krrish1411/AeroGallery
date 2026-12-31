@@ -59,9 +59,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.coroutineContext
 
+private object DuplicatesScanCache {
+    var exactGroups: List<List<MediaItem>>? = null
+    var similarGroups: List<List<MediaItem>>? = null
+}
+
 /**
  * Fast non-blocking Duplicate Finder (SHA-256 Exact & bounds-sampled 64px perceptual dHash).
- * Reports live `%` progress via `AeroProgressBanner` and skips Vault (`/.avlt/`).
+ * Ranks Keep by highest resolution then file size, skips blank uniform images, and caches results.
  */
 @Composable
 fun DuplicatesScreen(
@@ -79,12 +84,18 @@ fun DuplicatesScreen(
     var groups by remember { mutableStateOf<List<List<MediaItem>>>(emptyList()) }
 
     LaunchedEffect(media, modeIndex) {
+        val cached = if (modeIndex == 0) DuplicatesScanCache.exactGroups else DuplicatesScanCache.similarGroups
+        if (cached != null) {
+            groups = cached
+            scanning = false
+            return@LaunchedEffect
+        }
         scanning = true
         scannedCount = 0
         groups = emptyList()
-        groups = withContext(Dispatchers.IO) {
+        val computed = withContext(Dispatchers.IO) {
             val safe = media.filterNot { it.path.contains("/.avlt/") || it.sizeBytes <= 0L }
-            if (modeIndex == 0) {
+            val rawGroups = if (modeIndex == 0) {
                 val buckets = safe.groupBy { it.sizeBytes }.values.filter { it.size > 1 }
                 val candidates = buckets.flatten()
                 scanTotal = candidates.size
@@ -106,7 +117,12 @@ fun DuplicatesScreen(
                     currentName = name
                 }
             }
+            rawGroups.map { grp ->
+                grp.sortedWith(compareByDescending<MediaItem> { it.width.toLong() * it.height.toLong() }.thenByDescending { it.sizeBytes })
+            }
         }
+        if (modeIndex == 0) DuplicatesScanCache.exactGroups = computed else DuplicatesScanCache.similarGroups = computed
+        groups = computed
         scanning = false
     }
 
@@ -183,7 +199,8 @@ private fun DupItemRow(item: MediaItem, tag: String, tagColor: androidx.compose.
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(item.displayName, style = MaterialTheme.typography.bodyMedium, color = Aero.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(tag, style = MaterialTheme.typography.labelSmall, color = tagColor)
+            val detail = if (item.width > 0 && item.height > 0) "${item.width}×${item.height} · ${formatBytes(item.sizeBytes)}" else formatBytes(item.sizeBytes)
+            Text("$tag · $detail", style = MaterialTheme.typography.labelSmall.tnum(), color = tagColor)
         }
     }
 }
@@ -230,15 +247,24 @@ private fun computeFastDhash(path: String): Long? = runCatching {
     val tiny = Bitmap.createScaledBitmap(raw, 9, 8, true)
     if (tiny !== raw) raw.recycle()
     val gray = ByteArray(72)
+    var sum = 0.0
+    var sumSq = 0.0
     for (y in 0 until 8) {
         for (x in 0 until 9) {
             val px = tiny.getPixel(x, y)
             val r = (px shr 16) and 0xFF
             val g = (px shr 8) and 0xFF
             val b = px and 0xFF
-            gray[y * 9 + x] = ((r * 77 + g * 150 + b * 29) shr 8).toByte()
+            val luma = (r * 77 + g * 150 + b * 29) shr 8
+            gray[y * 9 + x] = luma.toByte()
+            sum += luma
+            sumSq += luma * luma
         }
     }
     tiny.recycle()
+    // Skip flat / blank uniform images (variance < 16) to avoid false duplicate matches.
+    val mean = sum / 72.0
+    val variance = (sumSq / 72.0) - (mean * mean)
+    if (variance < 16.0) return@runCatching null
     VaultCryptoBridge.computeDhash9x8Safe(gray)
 }.getOrNull()

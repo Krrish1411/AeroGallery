@@ -47,6 +47,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem as Media3Item
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -103,7 +105,8 @@ fun LinkViewerScreen(
         val url = activeUrl.orEmpty().lowercase()
         activeContentType.startsWith("video/") ||
             url.endsWith(".mp4") || url.endsWith(".webm") ||
-            url.endsWith(".m3u8") || url.endsWith(".mkv") || url.endsWith(".mov")
+            url.endsWith(".m3u8") || url.endsWith(".mpd") ||
+            url.endsWith(".mkv") || url.endsWith(".mov")
     }
 
     Column(
@@ -139,8 +142,8 @@ fun LinkViewerScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Circular Ring Cache: ${formatBytes(cacheBytes)} / 50 MB (auto-wiped on close)",
-                    style = MaterialTheme.typography.labelMedium.tnum(),
+                    text = "Streams directly with zero disk caching. All temporary data clears on close.",
+                    style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
                 )
                 OutlinedTextField(
@@ -227,6 +230,11 @@ fun LinkViewerScreen(
                                 .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
                                 .build()
                                 .apply {
+                                    addListener(object : Player.Listener {
+                                        override fun onPlayerError(error: PlaybackException) {
+                                            fallbackMessage = "Stream playback error: ${error.localizedMessage ?: "unsupported format"}"
+                                        }
+                                    })
                                     setMediaItem(Media3Item.fromUri(url))
                                     prepare()
                                     playWhenReady = true

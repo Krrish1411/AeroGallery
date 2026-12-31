@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -76,6 +77,7 @@ fun ExifDateFixerScreen(
     var candidates by remember { mutableStateOf<List<DateFixCandidate>>(emptyList()) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
     var fixing by remember { mutableStateOf(false) }
+    var showConfirmDialog by remember { mutableStateOf(false) }
     var fixedCount by remember { mutableIntStateOf(0) }
     var fixTotal by remember { mutableIntStateOf(0) }
 
@@ -86,6 +88,8 @@ fun ExifDateFixerScreen(
             scanTotal = total
             currentName = name
         }
+        // Only pre-select items missing EXIF DateTimeOriginal (never overwrite valid camera dates silently).
+        selectedIds = candidates.filter { it.issue == DateIssueKind.MISSING_EXIF }.map { it.item.id }.toSet()
         scanning = false
     }
 
@@ -174,7 +178,8 @@ fun ExifDateFixerScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(candidate.item.displayName, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("→ ${candidate.parsedDisplayDate} · ${candidate.issue.badge}", style = MaterialTheme.typography.labelMedium.tnum(), color = if (candidate.issue == DateIssueKind.MISSING_EXIF) colors.warning else colors.accent)
+                            val oldDate = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(candidate.item.dateTakenSec * 1000L))
+                            Text("$oldDate → ${candidate.parsedDisplayDate} · ${candidate.issue.badge}", style = MaterialTheme.typography.labelMedium.tnum(), color = if (candidate.issue == DateIssueKind.MISSING_EXIF) colors.warning else colors.accent)
                         }
                     }
                 }
@@ -182,34 +187,43 @@ fun ExifDateFixerScreen(
         }
 
         if (!scanning && filtered.isNotEmpty()) {
-            val batch = if (selectedIds.isNotEmpty()) filtered.filter { selectedIds.contains(it.item.id) } else filtered
-            val buttonLabel = if (selectedIds.isNotEmpty()) "Fix Selected (${batch.size})" else "Fix All (${batch.size})"
+            val batch = filtered.filter { selectedIds.contains(it.item.id) }
             Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 Button(
                     enabled = !fixing && batch.isNotEmpty(),
-                    onClick = {
-                        fixing = true
-                        fixedCount = 0
-                        fixTotal = batch.size
-                        scope.launch {
-                            val succeededIds = mutableSetOf<Long>()
-                            batch.forEachIndexed { idx, candidate ->
-                                currentName = candidate.item.displayName
-                                val ok = ExifDateScanner.applyFix(context, candidate)
-                                if (ok) succeededIds.add(candidate.item.id)
-                                fixedCount = idx + 1
-                            }
-                            candidates = candidates.filterNot { succeededIds.contains(it.item.id) }
-                            selectedIds = emptySet()
-                            fixing = false
-                            onComplete()
-                            onNotify("Fixed ${succeededIds.size} of ${batch.size} file(s)")
-                        }
-                    },
+                    onClick = { showConfirmDialog = true },
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(AeroTokens.RadiusPill),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
-                ) { Text(if (fixing) "Fixing... $fixedCount / $fixTotal" else buttonLabel) }
+                ) { Text(if (fixing) "Fixing... $fixedCount / $fixTotal" else "Fix Selected (${batch.size})") }
+            }
+            if (showConfirmDialog && batch.isNotEmpty()) {
+                AlertDialog(
+                    onDismissRequest = { showConfirmDialog = false },
+                    containerColor = colors.bgSurface,
+                    title = { Text("Update dates for ${batch.size} file(s)?", color = colors.textPrimary) },
+                    text = { Text("EXIF and file timestamps will be updated to match each filename.", color = colors.textSecondary) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showConfirmDialog = false
+                            fixing = true; fixedCount = 0; fixTotal = batch.size
+                            scope.launch {
+                                val succeededIds = mutableSetOf<Long>()
+                                batch.forEachIndexed { idx, candidate ->
+                                    currentName = candidate.item.displayName
+                                    if (ExifDateScanner.applyFix(context, candidate)) succeededIds.add(candidate.item.id)
+                                    fixedCount = idx + 1
+                                }
+                                candidates = candidates.filterNot { succeededIds.contains(it.item.id) }
+                                selectedIds = emptySet()
+                                fixing = false
+                                onComplete()
+                                onNotify("Fixed ${succeededIds.size} of ${batch.size} file(s)")
+                            }
+                        }) { Text("Fix Dates") }
+                    },
+                    dismissButton = { TextButton(onClick = { showConfirmDialog = false }) { Text("Cancel") } },
+                )
             }
         }
     }
