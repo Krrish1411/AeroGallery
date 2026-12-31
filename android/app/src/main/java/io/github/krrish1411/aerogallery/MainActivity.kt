@@ -115,6 +115,7 @@ private fun AeroGalleryRoot(
     var isInitialLoading by remember { mutableStateOf(true) }
     var initialLoadStarted by remember { mutableStateOf(false) }
     var viewerStartItem by remember { mutableStateOf<MediaItem?>(null) }
+    var viewerFilteredList by remember { mutableStateOf<List<MediaItem>?>(null) }
     var editorTarget by remember { mutableStateOf<MediaItem?>(null) }
     var showEditorPicker by remember { mutableStateOf(false) }
     var playerTarget by remember { mutableStateOf<MediaItem?>(null) }
@@ -220,7 +221,7 @@ private fun AeroGalleryRoot(
                 showEditorPicker -> showEditorPicker = false
                 playerTarget != null -> playerTarget = null
                 editorTarget != null -> editorTarget = null
-                viewerStartItem != null -> viewerStartItem = null
+                viewerStartItem != null -> { viewerStartItem = null; viewerFilteredList = null }
                 activeToolRoute != null -> activeToolRoute = null
                 vaultRoute != null -> {
                     activeVaultKey?.fill(0)
@@ -262,7 +263,8 @@ private fun AeroGalleryRoot(
                     scope = scope,
                     snackbarHostState = snackbarHostState,
                     refreshMedia = refreshMedia,
-                    onOpenMedia = { item -> viewerStartItem = item },
+                    onOpenMedia = { item -> viewerStartItem = item; viewerFilteredList = null },
+                    onOpenMediaList = { item, list -> viewerFilteredList = list; viewerStartItem = item },
                     onShareSelected = { shareTargets = it },
                     onOpenRecycleBin = { activeToolRoute = "bin" },
                     onOpenLinkViewer = { activeToolRoute = "link" },
@@ -296,12 +298,13 @@ private fun AeroGalleryRoot(
                     onPendingVaultImportsConsumed = { pendingVaultImports = emptyList() },
                     activeToolRoute = activeToolRoute,
                     viewerStartItem = viewerStartItem,
+                    viewerFilteredList = viewerFilteredList,
                     editorTarget = editorTarget,
                     playerTarget = playerTarget,
                     onVaultRouteChange = { vaultRoute = it },
                     onVaultKeyChange = { activeVaultKey = it },
                     onToolRouteChange = { activeToolRoute = it },
-                    onViewerItemChange = { viewerStartItem = it },
+                    onViewerItemChange = { viewerStartItem = it; if (it == null) viewerFilteredList = null },
                     onEditorTargetChange = { editorTarget = it },
                     onPlayerTargetChange = { playerTarget = it },
                     onShowEditorPicker = { showEditorPicker = true },

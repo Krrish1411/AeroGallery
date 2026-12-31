@@ -52,6 +52,7 @@ fun MainActivityOverlays(
     onPendingVaultImportsConsumed: () -> Unit = {},
     activeToolRoute: String?,
     viewerStartItem: MediaItem?,
+    viewerFilteredList: List<MediaItem>? = null,
     editorTarget: MediaItem?,
     playerTarget: MediaItem?,
     onVaultRouteChange: (String?) -> Unit,
@@ -172,7 +173,11 @@ fun MainActivityOverlays(
                 onPickAnotherPhoto = onShowEditorPicker,
             )
             viewerStartItem != null -> {
-                val viewerItems = if (activeToolRoute != null) listOf(viewerStartItem) else visiblePhotos
+                val viewerItems = when {
+                    activeToolRoute != null -> listOf(viewerStartItem)
+                    !viewerFilteredList.isNullOrEmpty() -> viewerFilteredList
+                    else -> visiblePhotos
+                }
                 val startIdx = viewerItems.indexOfFirst { it.id == viewerStartItem.id }.coerceAtLeast(0)
                 MediaViewerScreen(
                     items = viewerItems,

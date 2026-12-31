@@ -24,6 +24,7 @@ data class MediaItem(
     val durationMs: Long,
     val isVideo: Boolean,
     val isFavorite: Boolean = false,
+    val dateTakenSec: Long = if (dateModifiedSec > 0L && dateAddedSec > 0L) minOf(dateModifiedSec, dateAddedSec) else dateAddedSec,
 ) {
     val isJxl: Boolean
         get() = mimeType.equals("image/jxl", ignoreCase = true) ||
@@ -38,13 +39,13 @@ data class MediaItem(
             path.contains("/DCIM/Camera", ignoreCase = true)
 
     val epochDay: Long
-        get() = Instant.ofEpochSecond(dateAddedSec)
+        get() = Instant.ofEpochSecond(dateTakenSec.coerceAtLeast(0L))
             .atZone(ZoneId.systemDefault())
             .toLocalDate()
             .toEpochDay()
 
     val monthYearKey: String
-        get() = monthFormatter.format(Instant.ofEpochSecond(dateAddedSec))
+        get() = monthFormatter.format(Instant.ofEpochSecond(dateTakenSec.coerceAtLeast(0L)))
 
     companion object {
         private val monthFormatter = DateTimeFormatter

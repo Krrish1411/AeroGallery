@@ -62,8 +62,8 @@ fun AeroGalleryTabsScaffold(
     cacheUsage: Long,
     scope: CoroutineScope,
     snackbarHostState: SnackbarHostState,
-    refreshMedia: () -> Unit,
-    onOpenMedia: (MediaItem) -> Unit,
+    refreshMedia: () -> Unit, onOpenMedia: (MediaItem) -> Unit,
+    onOpenMediaList: (MediaItem, List<MediaItem>) -> Unit = { item, _ -> onOpenMedia(item) },
     onShareSelected: (List<MediaItem>) -> Unit,
     onOpenRecycleBin: () -> Unit,
     onOpenLinkViewer: () -> Unit,
@@ -131,17 +131,13 @@ fun AeroGalleryTabsScaffold(
                     onExternalFilterConsumed = { pendingPhotoFilter = null },
                     onClearFolder = onClearFolderAndReturn,
                     onColumnsChange = { cols -> scope.launch { app.preferences.setGridColumns(cols) } },
-                    onOpenMedia = onOpenMedia,
+                    onOpenMedia = onOpenMedia, onOpenMediaList = onOpenMediaList, onPermissionGranted = refreshMedia,
                     onShareSelected = onShareSelected,
                     onFavoriteSelected = { selected ->
                         scope.launch { selected.forEach { app.mediaRepository.toggleFavorite(it.id, it.isFavorite) }; refreshMedia() }
                     },
                     onDeleteSelected = { selected ->
-                        scope.launch {
-                            val moved = selected.count { app.mediaRepository.moveToRecycleBin(it) }
-                            refreshMedia()
-                            snackbarHostState.showSnackbar("Moved $moved item(s) to Recycle Bin")
-                        }
+                        deleteSelectedWithTrashFallback(app, context, scope, selected, snackbarHostState, refreshMedia)
                     },
                     onAddSelectedToAlbum = { pendingAlbumAddItems = it },
                     onMoveSelectedToVault = onQueueVaultImport,

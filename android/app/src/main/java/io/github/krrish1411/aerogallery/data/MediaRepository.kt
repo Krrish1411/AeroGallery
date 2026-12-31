@@ -61,6 +61,7 @@ class MediaRepository(
                 MediaStore.Files.FileColumns.HEIGHT,
                 MediaStore.Files.FileColumns.DATE_ADDED,
                 MediaStore.Files.FileColumns.DATE_MODIFIED,
+                MediaStore.MediaColumns.DATE_TAKEN,
                 MediaStore.Video.Media.DURATION,
                 MediaStore.Files.FileColumns.MEDIA_TYPE,
             )
@@ -86,6 +87,7 @@ class MediaRepository(
                         val heightIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.HEIGHT)
                         val addedIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_ADDED)
                         val modIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
+                        val takenIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_TAKEN)
                         val durIdx = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
                         val typeIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
 
@@ -116,6 +118,10 @@ class MediaRepository(
                                 },
                                 id,
                             )
+                            val dateAddedSec = cursor.getLong(addedIdx)
+                            val dateModifiedSec = cursor.getLong(modIdx)
+                            val dateTakenMs = if (takenIdx >= 0) cursor.getLong(takenIdx) else 0L
+                            val dateTakenSec = if (dateTakenMs > 0L) dateTakenMs / 1000L else minOf(dateModifiedSec, dateAddedSec)
                             results.add(
                                 MediaItem(
                                     id = id,
@@ -128,11 +134,12 @@ class MediaRepository(
                                     sizeBytes = cursor.getLong(sizeIdx),
                                     width = cursor.getInt(widthIdx),
                                     height = cursor.getInt(heightIdx),
-                                    dateAddedSec = cursor.getLong(addedIdx),
-                                    dateModifiedSec = cursor.getLong(modIdx),
+                                    dateAddedSec = dateAddedSec,
+                                    dateModifiedSec = dateModifiedSec,
                                     durationMs = if (isVideo) cursor.getLong(durIdx) else 0L,
                                     isVideo = isVideo,
                                     isFavorite = favSet.contains(id),
+                                    dateTakenSec = dateTakenSec,
                                 ),
                             )
                             if (!emittedFirstBatch && results.size == 60) {
@@ -143,6 +150,7 @@ class MediaRepository(
                         }
                     }
             }
+            results.sortByDescending { it.dateTakenSec }
             cacheManager.enforceCap()
             results
         }
@@ -187,15 +195,8 @@ class MediaRepository(
             }
             if (!copied) return@withContext false
 
-            val deleted = runCatching {
-                context.contentResolver.delete(item.contentUri, null, null) > 0
-            }.getOrDefault(false) || runCatching { File(item.path).delete() }.getOrDefault(false)
-
-            if (!deleted) {
-                target.delete()
-                return@withContext false
-            }
-            dao.insertBinItem(
+            // Write DB entry BEFORE deleting original so a crash mid-move never orphans a file.
+            val rowId = dao.insertBinItem(
                 RecycleBinEntity(
                     originalMediaId = item.id,
                     displayName = item.displayName,
@@ -205,6 +206,15 @@ class MediaRepository(
                     sizeBytes = item.sizeBytes,
                 ),
             )
+            val deleted = runCatching {
+                context.contentResolver.delete(item.contentUri, null, null) > 0
+            }.getOrDefault(false) || runCatching { File(item.path).delete() }.getOrDefault(false)
+
+            if (!deleted) {
+                dao.deleteBinItem(rowId)
+                target.delete()
+                return@withContext false
+            }
             true
         }.getOrDefault(false)
     }
@@ -212,18 +222,24 @@ class MediaRepository(
     suspend fun restoreFromBin(entry: RecycleBinEntity): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val binFile = File(entry.binFilePath)
-            val dest = File(entry.originalPath)
-            if (binFile.exists()) {
-                dest.parentFile?.mkdirs()
-                binFile.copyTo(dest, overwrite = true)
-                binFile.delete()
-                android.media.MediaScannerConnection.scanFile(
-                    context,
-                    arrayOf(dest.absolutePath),
-                    arrayOf(entry.mimeType.ifBlank { null }),
-                    null,
-                )
+            if (!binFile.exists() || binFile.length() <= 0L) {
+                return@withContext false
             }
+            val orig = File(entry.originalPath)
+            val ext = orig.extension.ifBlank { "jpg" }
+            val nameWithoutExt = orig.nameWithoutExtension.ifBlank { "restored_${System.currentTimeMillis()}" }
+            val finalName = if (orig.exists()) "${nameWithoutExt}_restored_${System.currentTimeMillis()}.$ext" else orig.name
+            val restoredUri = if (entry.mimeType.startsWith("video/", ignoreCase = true)) {
+                ScopedMediaWriter.insertVideo(context, finalName, entry.mimeType.ifBlank { "video/mp4" }) { out ->
+                    binFile.inputStream().use { it.copyTo(out) }
+                }
+            } else {
+                ScopedMediaWriter.insertImage(context, finalName, entry.mimeType.ifBlank { "image/jpeg" }) { out ->
+                    binFile.inputStream().use { it.copyTo(out) }
+                }
+            }
+            if (restoredUri == null) return@withContext false
+            binFile.delete()
             dao.deleteBinItem(entry.id)
             true
         }.getOrDefault(false)

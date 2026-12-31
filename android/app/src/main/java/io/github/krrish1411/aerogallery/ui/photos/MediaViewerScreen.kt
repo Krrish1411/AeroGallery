@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,18 +87,29 @@ fun MediaViewerScreen(
     val scope = rememberCoroutineScope()
     val safeStart = initialIndex.coerceIn(0, items.lastIndex)
     val pagerState = rememberPagerState(initialPage = safeStart, pageCount = { items.size })
+    var activeMediaId by remember { mutableLongStateOf(items[safeStart].id) }
     var chromeVisible by remember { mutableStateOf(true) }
     var menuExpanded by remember { mutableStateOf(false) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var currentPageScale by remember { mutableFloatStateOf(1f) }
     var interactionTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(pagerState.currentPage) {
+    LaunchedEffect(pagerState.currentPage, items) {
+        if (pagerState.currentPage in items.indices) {
+            activeMediaId = items[pagerState.currentPage].id
+        }
         currentPageScale = 1f
         dragOffsetY = 0f
     }
 
-    val currentItem = items[pagerState.currentPage]
+    LaunchedEffect(items) {
+        val targetIdx = items.indexOfFirst { it.id == activeMediaId }
+        if (targetIdx >= 0 && targetIdx != pagerState.currentPage) {
+            pagerState.scrollToPage(targetIdx)
+        }
+    }
+
+    val currentItem = items.getOrNull(pagerState.currentPage.coerceIn(0, items.lastIndex)) ?: items.first()
     ImmersiveSystemBarsEffect(hideSystemBars = !chromeVisible)
 
     LaunchedEffect(chromeVisible, currentItem.id, currentItem.isVideo, menuExpanded, interactionTick) {
@@ -114,6 +126,7 @@ fun MediaViewerScreen(
     ) {
         HorizontalPager(
             state = pagerState,
+            key = { page -> items[page].id },
             userScrollEnabled = currentPageScale <= 1.02f,
             modifier = Modifier
                 .fillMaxSize()

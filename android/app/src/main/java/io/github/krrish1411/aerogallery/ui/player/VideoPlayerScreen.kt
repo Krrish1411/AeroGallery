@@ -1,9 +1,11 @@
 package io.github.krrish1411.aerogallery.ui.player
 
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
+import android.util.Rational
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -141,7 +143,9 @@ fun VideoPlayerScreen(
 
     DisposableEffect(lifecycleOwner, player) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+            if (event == Lifecycle.Event.ON_PAUSE && activity?.isInPictureInPictureMode != true) {
+                player.pause()
+            } else if (event == Lifecycle.Event.ON_STOP) {
                 player.pause()
             }
         }
@@ -249,7 +253,7 @@ fun VideoPlayerScreen(
 
         VideoPlayerHud(
             title = item.displayName,
-            visible = controlsVisible,
+            visible = controlsVisible && activity?.isInPictureInPictureMode != true,
             controlsLocked = controlsLocked,
             unlockPillVisible = unlockPillVisible,
             isPlaying = isPlaying,
@@ -272,7 +276,14 @@ fun VideoPlayerScreen(
                     else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 }
             },
-            onPip = { runCatching { activity?.enterPictureInPictureMode() } },
+            onPip = {
+                runCatching {
+                    val w = item.width.coerceAtLeast(16)
+                    val h = item.height.coerceAtLeast(9)
+                    val ratio = Rational(w, h).coerceIn(Rational(1, 2), Rational(2, 1))
+                    activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(ratio).build())
+                }
+            },
             onPlayPause = { if (player.isPlaying) player.pause() else player.play() },
             onSeekDeltaMs = { delta ->
                 val target = (player.currentPosition + delta).coerceIn(0L, player.duration.coerceAtLeast(0L))

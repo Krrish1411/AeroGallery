@@ -6,28 +6,18 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -80,6 +70,8 @@ fun PhotosScreen(
     onClearFolder: () -> Unit = {},
     onColumnsChange: (Int) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
+    onOpenMediaList: (MediaItem, List<MediaItem>) -> Unit = { item, _ -> onOpenMedia(item) },
+    onPermissionGranted: () -> Unit = {},
     onShareSelected: (List<MediaItem>) -> Unit,
     onFavoriteSelected: (List<MediaItem>) -> Unit,
     onDeleteSelected: (List<MediaItem>) -> Unit,
@@ -189,14 +181,8 @@ fun PhotosScreen(
                 PhotosShimmerGrid(columns = gridColumns)
             }
         } else if (snapshot.entries.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(44.dp))
-                    Spacer(Modifier.height(12.dp))
-                    Text("No media found", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                    Spacer(Modifier.height(4.dp))
-                    Text("Grant media access or adjust your filter.", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
-                }
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                PhotosEmptyState(onPermissionGranted = onPermissionGranted)
             }
         } else {
             val currentEntryIndex by remember { derivedStateOf { gridState.firstVisibleItemIndex } }
@@ -277,7 +263,7 @@ fun PhotosScreen(
                                     if (inSelection) {
                                         selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
                                     } else {
-                                        onOpenMedia(item)
+                                        onOpenMediaList(item, snapshot.filteredMedia)
                                     }
                                 },
                                 onLongClick = { selectedIds = selectedIds + item.id },
