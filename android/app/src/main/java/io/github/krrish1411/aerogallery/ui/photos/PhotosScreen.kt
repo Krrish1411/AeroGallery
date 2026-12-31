@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,14 +50,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
 import io.github.krrish1411.aerogallery.data.MediaFilter
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.ui.components.buildLocalThumbRequest
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun PhotosScreen(
@@ -74,8 +80,10 @@ fun PhotosScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
+    val thumbSizePx = if (gridColumns >= 4) 240 else 320
 
     var activeFilter by remember { mutableStateOf(MediaFilter.ALL) }
     var searchOpen by remember { mutableStateOf(false) }
@@ -103,6 +111,19 @@ fun PhotosScreen(
     val monthLabels = remember(grouped) { grouped.keys.toList() }
     val inSelection = selectedIds.isNotEmpty()
     BackHandler(enabled = inSelection) { selectedIds = emptySet() }
+
+    // 24-tile lookahead prefetcher for zero-stutter scrolling
+    LaunchedEffect(gridState.firstVisibleItemIndex, filtered.size, thumbSizePx) {
+        if (filtered.isEmpty()) return@LaunchedEffect
+        val start = gridState.firstVisibleItemIndex.coerceIn(0, filtered.lastIndex)
+        val end = (start + 24).coerceAtMost(filtered.size)
+        val loader = SingletonImageLoader.get(context)
+        withContext(Dispatchers.IO) {
+            for (idx in start until end) {
+                loader.enqueue(buildLocalThumbRequest(context, filtered[idx], thumbSizePx))
+            }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -276,6 +297,7 @@ fun PhotosScreen(
                                 item = item,
                                 isSelected = isSelected,
                                 showJxlBadge = showJxlBadge,
+                                thumbSizePx = thumbSizePx,
                                 onClick = {
                                     if (inSelection) {
                                         selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id

@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.formatDuration
-import io.github.krrish1411.aerogallery.ui.components.rememberThumbRequest
+import io.github.krrish1411.aerogallery.ui.components.rememberLocalThumbRequest
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
@@ -51,6 +51,7 @@ fun PhotoGridTile(
     showJxlBadge: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    thumbSizePx: Int = 240,
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
@@ -65,7 +66,7 @@ fun PhotoGridTile(
                 onLongClick = onLongClick,
             ),
     ) {
-        val thumbRequest = rememberThumbRequest(item.contentUri, item.id.toString(), 360)
+        val thumbRequest = rememberLocalThumbRequest(item, thumbSizePx)
         AsyncImage(
             model = thumbRequest,
             contentDescription = item.displayName,

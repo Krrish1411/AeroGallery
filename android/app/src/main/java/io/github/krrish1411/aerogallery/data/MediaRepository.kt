@@ -30,10 +30,18 @@ class MediaRepository(
     val hiddenFolderIds: Flow<List<String>> = dao.observeHiddenFolderIds()
 
     suspend fun loadAllMedia(showNoMedia: Boolean = false): List<MediaItem> =
+        loadAllMediaIncremental(showNoMedia = showNoMedia, onFirstBatch = {})
+
+    suspend fun loadAllMediaIncremental(
+        showNoMedia: Boolean = false,
+        onFirstBatch: suspend (List<MediaItem>) -> Unit = {},
+    ): List<MediaItem> =
         withContext(Dispatchers.IO) {
             val favSet = dao.observeFavoriteIds().first().toSet()
             val hiddenSet = dao.observeHiddenFolderIds().first().toSet()
             val results = ArrayList<MediaItem>(256)
+            val noMediaDirCache = HashMap<String, Boolean>(64)
+            var emittedFirstBatch = false
 
             val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -89,9 +97,12 @@ class MediaRepository(
                             val bucketId = cursor.getString(bucketIdIdx).orEmpty()
                             if (!showNoMedia && hiddenSet.contains(bucketId)) continue
 
-                            val parentDir = File(path).parentFile
-                            if (!showNoMedia && parentDir != null && File(parentDir, ".nomedia").exists()) {
-                                continue
+                            val parentPath = File(path).parent
+                            if (!showNoMedia && parentPath != null) {
+                                val hasNoMedia = noMediaDirCache.getOrPut(parentPath) {
+                                    File(parentPath, ".nomedia").exists()
+                                }
+                                if (hasNoMedia) continue
                             }
 
                             val id = cursor.getLong(idIdx)
@@ -124,6 +135,11 @@ class MediaRepository(
                                     isFavorite = favSet.contains(id),
                                 ),
                             )
+                            if (!emittedFirstBatch && results.size == 60) {
+                                emittedFirstBatch = true
+                                val snapshot = results.toList()
+                                withContext(Dispatchers.Main) { onFirstBatch(snapshot) }
+                            }
                         }
                     }
             }

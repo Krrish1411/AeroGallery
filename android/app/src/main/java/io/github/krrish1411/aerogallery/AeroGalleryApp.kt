@@ -8,14 +8,14 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.video.VideoFrameDecoder
 import io.github.krrish1411.aerogallery.bridge.JxlCoilDecoder
+import io.github.krrish1411.aerogallery.bridge.LocalThumbFetcher
+import io.github.krrish1411.aerogallery.bridge.LocalThumbKeyer
 import io.github.krrish1411.aerogallery.data.AeroDatabase
 import io.github.krrish1411.aerogallery.data.AeroPreferences
 import io.github.krrish1411.aerogallery.data.HardCacheManager
 import io.github.krrish1411.aerogallery.data.MediaRepository
 import io.github.krrish1411.aerogallery.data.VaultRepository
 import io.github.krrish1411.aerogallery.data.people.PeopleAddonManager
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import okio.Path.Companion.toOkioPath
 
 class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
@@ -40,8 +40,11 @@ class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
+        val capMb = cacheManager.getFastCacheCapMb()
         return ImageLoader.Builder(context)
             .components {
+                add(LocalThumbKeyer())
+                add(LocalThumbFetcher.Factory(this@AeroGalleryApp, cacheManager))
                 add(VideoFrameDecoder.Factory())
                 add(JxlCoilDecoder.Factory())
             }
@@ -51,12 +54,9 @@ class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
                     .build()
             }
             .diskCache {
-                val capMb = runCatching {
-                    runBlocking { preferences.settings.first().cacheCapMb }
-                }.getOrDefault(100).coerceIn(50, 1024)
                 DiskCache.Builder()
                     .directory(cacheManager.getThumbCacheDir().toOkioPath())
-                    .maxSizeBytes(capMb * 1024L * 1024L)
+                    .maxSizeBytes(capMb.toLong() * 1024L * 1024L)
                     .build()
             }
             .build()

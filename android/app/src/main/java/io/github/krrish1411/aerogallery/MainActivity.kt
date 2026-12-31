@@ -42,6 +42,7 @@ import io.github.krrish1411.aerogallery.ui.welcome.WelcomeViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : FragmentActivity() {
@@ -96,7 +97,9 @@ private fun AeroGalleryRoot(
     var activeFolder by remember { mutableStateOf<FolderSummary?>(null) }
     var activeVirtualAlbum by remember { mutableStateOf<VirtualAlbumEntity?>(null) }
     var mediaItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var folders by remember { mutableStateOf<List<FolderSummary>>(emptyList()) }
     var isInitialLoading by remember { mutableStateOf(true) }
+    var initialLoadStarted by remember { mutableStateOf(false) }
     var viewerStartItem by remember { mutableStateOf<MediaItem?>(null) }
     var editorTarget by remember { mutableStateOf<MediaItem?>(null) }
     var showEditorPicker by remember { mutableStateOf(false) }
@@ -111,8 +114,23 @@ private fun AeroGalleryRoot(
 
     val refreshMedia: () -> Unit = {
         scope.launch {
-            mediaItems = app.mediaRepository.loadAllMedia(settings.showNoMediaFolders)
+            val loaded = app.mediaRepository.loadAllMediaIncremental(
+                showNoMedia = settings.showNoMediaFolders,
+                onFirstBatch = { firstBatch ->
+                    if (mediaItems.isEmpty()) {
+                        mediaItems = firstBatch
+                        isInitialLoading = false
+                    }
+                },
+            )
+            mediaItems = loaded
             isInitialLoading = false
+            folders = withContext(Dispatchers.Default) {
+                loaded.groupBy { it.bucketId }.mapNotNull { (bucketId, items) ->
+                    val first = items.firstOrNull() ?: return@mapNotNull null
+                    FolderSummary(bucketId, first.bucketName, File(first.path).parent.orEmpty(), items.size, first.contentUri)
+                }.sortedByDescending { it.itemCount }
+            }
         }
     }
 
@@ -125,7 +143,7 @@ private fun AeroGalleryRoot(
     }
 
     LaunchedEffect(resumeRefreshSignal) {
-        if (resumeRefreshSignal > 0 && settings.onboardingCompleted) {
+        if (resumeRefreshSignal > 0 && settings.onboardingCompleted && initialLoadStarted) {
             refreshMedia()
         }
     }
@@ -143,14 +161,10 @@ private fun AeroGalleryRoot(
     LaunchedEffect(Unit) { app.cacheManager.refreshUsage() }
     LaunchedEffect(settings.recycleBinDays) { app.mediaRepository.purgeExpiredBinItems(settings.recycleBinDays) }
     LaunchedEffect(settings.onboardingCompleted, settings.showNoMediaFolders) {
-        if (settings.onboardingCompleted) refreshMedia()
-    }
-
-    val folders = remember(mediaItems) {
-        mediaItems.groupBy { it.bucketId }.mapNotNull { (bucketId, items) ->
-            val first = items.firstOrNull() ?: return@mapNotNull null
-            FolderSummary(bucketId, first.bucketName, File(first.path).parent.orEmpty(), items.size, first.contentUri)
-        }.sortedByDescending { it.itemCount }
+        if (settings.onboardingCompleted) {
+            initialLoadStarted = true
+            refreshMedia()
+        }
     }
     val activeAlbumMediaIds by (activeVirtualAlbum?.let { album ->
         app.database.dao().observeAlbumMediaIds(album.id)
