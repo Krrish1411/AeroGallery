@@ -9,6 +9,7 @@ import android.media.MediaScannerConnection
 import androidx.exifinterface.media.ExifInterface
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge.ParsedMediaMetadata
 import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
+import io.github.krrish1411.aerogallery.ui.editor.tools.CropAspect
 import io.github.krrish1411.aerogallery.ui.editor.tools.ExifFrameRenderer
 import io.github.krrish1411.aerogallery.ui.editor.tools.MarkupItem
 import io.github.krrish1411.aerogallery.ui.editor.tools.MarkupOverlayTool
@@ -38,6 +39,7 @@ object TiledFullResExporter {
         jpegQuality: Int = 94,
         markupItems: List<MarkupItem> = emptyList(),
         privacyStrokes: List<PrivacyStroke> = emptyList(),
+        cropAspect: CropAspect = CropAspect.ORIGINAL,
     ): File? = withContext(Dispatchers.IO) {
         runCatching {
             val mutable = ExifBitmapLoader.decodeOrientedBitmap(
@@ -82,12 +84,15 @@ object TiledFullResExporter {
                 afterMarkup
             }
 
+            val afterCrop = PerspectiveCropTool.cropToAspect(afterTransform, cropAspect)
+            if (afterCrop !== afterTransform) afterTransform.recycle()
+
             val finalBitmap = if (state.frameEnabled && metadata != null) {
-                val framed = ExifFrameRenderer.renderFrame(afterTransform, metadata, state.frameDarkTheme)
-                if (framed !== afterTransform) afterTransform.recycle()
+                val framed = ExifFrameRenderer.renderFrame(afterCrop, metadata, state.frameDarkTheme)
+                if (framed !== afterCrop) afterCrop.recycle()
                 framed
             } else {
-                afterTransform
+                afterCrop
             }
 
             val quality = jpegQuality.coerceIn(70, 100)

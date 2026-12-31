@@ -53,4 +53,25 @@ object PerspectiveCropTool {
         }
         return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
     }
+
+    fun cropToAspect(source: Bitmap, aspect: CropAspect): Bitmap {
+        val targetRatio = aspect.ratio ?: return source
+        if (targetRatio <= 0f) return source
+        val srcW = source.width
+        val srcH = source.height
+        val srcRatio = srcW.toFloat() / srcH.toFloat()
+        val cropW: Int
+        val cropH: Int
+        if (srcRatio > targetRatio) {
+            cropH = srcH
+            cropW = (srcH * targetRatio).toInt().coerceIn(1, srcW)
+        } else {
+            cropW = srcW
+            cropH = (srcW / targetRatio).toInt().coerceIn(1, srcH)
+        }
+        if (cropW == srcW && cropH == srcH) return source
+        val left = (srcW - cropW) / 2
+        val top = (srcH - cropH) / 2
+        return Bitmap.createBitmap(source, left, top, cropW, cropH)
+    }
 }

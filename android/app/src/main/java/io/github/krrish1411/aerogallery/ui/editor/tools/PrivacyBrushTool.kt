@@ -3,7 +3,6 @@ package io.github.krrish1411.aerogallery.ui.editor.tools
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.PointF
 import android.graphics.Rect
 
 enum class PrivacyBrushMode(val label: String) {
@@ -12,14 +11,23 @@ enum class PrivacyBrushMode(val label: String) {
     MOSAIC("Mosaic"),
 }
 
+/**
+ * Normalized stroke coordinates (`0f..1f`) relative to bitmap dimensions so
+ * preview strokes and 12MP full-res exports land at the EXACT same position.
+ */
+data class NormalizedBrushPoint(
+    val cxNorm: Float,
+    val cyNorm: Float,
+)
+
 data class PrivacyStroke(
     val mode: PrivacyBrushMode,
-    val radiusPx: Float,
-    val points: List<PointF>,
+    val radiusNorm: Float,
+    val points: List<NormalizedBrushPoint>,
 )
 
 /**
- * Applies local privacy blur/pixelate/mosaic brush strokes without modifying the rest of the frame.
+ * Applies local privacy blur/pixelate/mosaic brush strokes using normalized coordinates.
  */
 object PrivacyBrushTool {
 
@@ -28,6 +36,7 @@ object PrivacyBrushTool {
         val result = source.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(result)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val minDim = minOf(result.width, result.height).toFloat()
 
         for (stroke in strokes) {
             val block = when (stroke.mode) {
@@ -35,12 +44,14 @@ object PrivacyBrushTool {
                 PrivacyBrushMode.PIXELATE -> 20
                 PrivacyBrushMode.MOSAIC -> 28
             }
-            val r = stroke.radiusPx.toInt().coerceAtLeast(12)
+            val r = (stroke.radiusNorm * minDim).toInt().coerceAtLeast(12)
             for (pt in stroke.points) {
-                val left = (pt.x.toInt() - r).coerceIn(0, result.width - 1)
-                val top = (pt.y.toInt() - r).coerceIn(0, result.height - 1)
-                val right = (pt.x.toInt() + r).coerceIn(left + 1, result.width)
-                val bottom = (pt.y.toInt() + r).coerceIn(top + 1, result.height)
+                val cx = (pt.cxNorm.coerceIn(0f, 1f) * result.width).toInt()
+                val cy = (pt.cyNorm.coerceIn(0f, 1f) * result.height).toInt()
+                val left = (cx - r).coerceIn(0, result.width - 1)
+                val top = (cy - r).coerceIn(0, result.height - 1)
+                val right = (cx + r).coerceIn(left + 1, result.width)
+                val bottom = (cy + r).coerceIn(top + 1, result.height)
                 val roi = Rect(left, top, right, bottom)
                 val crop = Bitmap.createBitmap(result, left, top, roi.width(), roi.height())
                 val downW = (roi.width() / block).coerceAtLeast(1)

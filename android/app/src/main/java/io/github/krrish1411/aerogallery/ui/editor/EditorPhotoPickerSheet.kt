@@ -50,7 +50,7 @@ fun EditorPhotoPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = Aero.colors
-    val photos = remember(media) { media.filterNot { it.isVideo } }
+    val photos = remember(media) { media.filterNot { it.isVideo || it.isJxl } }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

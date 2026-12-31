@@ -2,6 +2,8 @@ package io.github.krrish1411.aerogallery.ui.tools
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.exifinterface.media.ExifInterface
+import io.github.krrish1411.aerogallery.ui.editor.engine.ExifBitmapLoader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -186,11 +188,16 @@ fun BatchJxlConverterScreen(
             }
 
             if (processing || processedCount > 0) {
+                val statusSub = if (moveOriginalsToBin) {
+                    "$convertedCount saved · ${formatBytes(savedBytesActual)} freed · $currentFileName"
+                } else {
+                    "Created $convertedCount WebP copies (originals kept) · $currentFileName"
+                }
                 AeroProgressBanner(
                     title = if (processing) "Optimizing images" else "Optimization complete",
                     processed = processedCount,
                     total = targets.size.coerceAtLeast(1),
-                    subtitle = "$convertedCount saved · ${formatBytes(savedBytesActual)} freed · $currentFileName",
+                    subtitle = statusSub,
                 )
             }
 
@@ -213,7 +220,7 @@ fun BatchJxlConverterScreen(
                                 val src = File(item.path)
                                 if (src.exists()) {
                                     runCatching {
-                                        val bmp = BitmapFactory.decodeFile(src.absolutePath) ?: return@runCatching
+                                        val bmp = ExifBitmapLoader.decodeOrientedBitmap(src.absolutePath, maxDimension = 8192) ?: return@runCatching
                                         val outName = "${src.nameWithoutExtension}_aero_opt.webp"
                                         val tempOut = File(context.cacheDir, outName)
                                         val format = if (quality >= 98) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
@@ -221,7 +228,24 @@ fun BatchJxlConverterScreen(
                                             bmp.compress(format, quality, stream)
                                         }
                                         bmp.recycle()
-                                        if (tempOut.exists() && tempOut.length() in 1 until src.length()) {
+                                        runCatching {
+                                            val from = ExifInterface(src.absolutePath)
+                                            val to = ExifInterface(tempOut.absolutePath)
+                                            listOf(
+                                                ExifInterface.TAG_DATETIME_ORIGINAL,
+                                                ExifInterface.TAG_MAKE,
+                                                ExifInterface.TAG_MODEL,
+                                                ExifInterface.TAG_GPS_LATITUDE,
+                                                ExifInterface.TAG_GPS_LATITUDE_REF,
+                                                ExifInterface.TAG_GPS_LONGITUDE,
+                                                ExifInterface.TAG_GPS_LONGITUDE_REF,
+                                            ).forEach { tag -> from.getAttribute(tag)?.let { to.setAttribute(tag, it) } }
+                                            to.saveAttributes()
+                                        }
+                                        val decBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                        BitmapFactory.decodeFile(tempOut.absolutePath, decBounds)
+                                        val validOut = decBounds.outWidth > 0 && decBounds.outHeight > 0
+                                        if (validOut && tempOut.exists() && tempOut.length() in 1 until src.length()) {
                                             val uri = ScopedMediaWriter.insertImage(
                                                 context = context,
                                                 displayName = outName,
@@ -246,7 +270,12 @@ fun BatchJxlConverterScreen(
                             withContext(Dispatchers.Main) {
                                 processing = false
                                 onComplete()
-                                onNotify("Saved ${formatBytes(saved)} across $converted file(s)")
+                                val msg = if (trashOrig) {
+                                    "Saved ${formatBytes(saved)} across $converted file(s)"
+                                } else {
+                                    "Created $converted WebP copies (originals kept)"
+                                }
+                                onNotify(msg)
                             }
                         }
                     },

@@ -2,10 +2,12 @@ package io.github.krrish1411.aerogallery.ui.editor
 
 import android.graphics.Bitmap
 import android.graphics.PointF
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +67,7 @@ import io.github.krrish1411.aerogallery.ui.editor.tools.EditRecipeClipboard
 import io.github.krrish1411.aerogallery.ui.editor.tools.ExifFrameRenderer
 import io.github.krrish1411.aerogallery.ui.editor.tools.MarkupItem
 import io.github.krrish1411.aerogallery.ui.editor.tools.MarkupOverlayTool
+import io.github.krrish1411.aerogallery.ui.editor.tools.NormalizedBrushPoint
 import io.github.krrish1411.aerogallery.ui.editor.tools.PerspectiveCropTool
 import io.github.krrish1411.aerogallery.ui.editor.tools.PrivacyBrushMode
 import io.github.krrish1411.aerogallery.ui.editor.tools.PrivacyBrushTool
@@ -112,6 +115,14 @@ fun PhotoEditorScreen(
     val privacyStrokes = remember(item.id) { mutableStateListOf<PrivacyStroke>() }
     var selectedCropAspect by remember(item.id) { mutableStateOf(CropAspect.ORIGINAL) }
     var editState by remember(item.id) { mutableStateOf(EditState()) }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+    var showLabelDialog by remember { mutableStateOf(false) }
+    var blurModeActive by remember { mutableStateOf(false) }
+
+    val hasUnsavedEdits = undoStack.isNotEmpty() || markupItems.isNotEmpty() ||
+        privacyStrokes.isNotEmpty() || selectedCropAspect != CropAspect.ORIGINAL
+    val requestExit: () -> Unit = { if (hasUnsavedEdits) showDiscardDialog = true else onBack() }
+    BackHandler(enabled = hasUnsavedEdits) { showDiscardDialog = true }
 
     val pushUndoSnapshot: (EditState) -> Unit = { snapshot ->
         while (undoStack.size >= 30) undoStack.removeAt(0)
@@ -176,31 +187,24 @@ fun PhotoEditorScreen(
                 if (marked !== afterPrivacy && afterPrivacy !== proxy) afterPrivacy.recycle()
                 marked
             } else afterPrivacy
+            val afterCrop = PerspectiveCropTool.cropToAspect(afterMarkup, selectedCropAspect)
+            if (afterCrop !== afterMarkup && afterMarkup !== proxy) afterMarkup.recycle()
             val display = if (editState.frameEnabled && meta != null) {
-                val framed = ExifFrameRenderer.renderFrame(afterMarkup, meta, editState.frameDarkTheme)
-                if (framed !== afterMarkup && afterMarkup !== proxy) afterMarkup.recycle()
-                framed
-            } else {
-                afterMarkup
-            }
+                ExifFrameRenderer.renderFrame(afterCrop, meta, editState.frameDarkTheme)
+                    .also { if (it !== afterCrop && afterCrop !== proxy) afterCrop.recycle() }
+            } else afterCrop
             previewBitmap = display
             if (showHistogram) histogram = AeroRustBridge.computeHistogram(display)
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AeroTokens.ViewerCanvas)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-    ) {
+    Column(modifier = Modifier.fillMaxSize().background(AeroTokens.ViewerCanvas).statusBarsPadding().navigationBarsPadding()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color.White) }
+            IconButton(onClick = requestExit) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color.White) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onPickAnotherPhoto != null) {
                     IconButton(onClick = onPickAnotherPhoto) {
@@ -236,12 +240,21 @@ fun PhotoEditorScreen(
                                 overwriteOriginal = false,
                                 markupItems = markupItems.toList(),
                                 privacyStrokes = privacyStrokes.toList(),
+                                cropAspect = selectedCropAspect,
                             )
                             saving = false
                             if (saved != null) onSaved("Saved copy: ${saved.name}") else onNotify("Export failed")
                         }
                     },
-                ) { Text(if (saving) "Saving..." else "Save Copy") }
+                ) {
+                    val exportDim = remember(item.width, item.height) {
+                        if (item.width > 0 && item.height > 0) {
+                            val s = minOf(1f, 4096f / maxOf(item.width, item.height))
+                            " (${(item.width * s).toInt()}×${(item.height * s).toInt()})"
+                        } else ""
+                    }
+                    Text(if (saving) "Saving..." else "Save$exportDim")
+                }
             }
         }
 
@@ -249,8 +262,17 @@ fun PhotoEditorScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .pointerInput(item.id) {
-                    detectTapGestures(onPress = { showOriginal = true; tryAwaitRelease(); showOriginal = false })
+                .pointerInput(item.id, blurModeActive) {
+                    if (blurModeActive) {
+                        detectDragGestures { change, _ ->
+                            val cx = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val cy = (change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            privacyStrokes.add(PrivacyStroke(PrivacyBrushMode.PIXELATE, 0.08f, listOf(NormalizedBrushPoint(cx, cy))))
+                            change.consume()
+                        }
+                    } else {
+                        detectTapGestures(onPress = { showOriginal = true; tryAwaitRelease(); showOriginal = false })
+                    }
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -276,21 +298,18 @@ fun PhotoEditorScreen(
             lutCatalog = lutCatalog,
             miniSource = miniSource,
             selectedCropAspect = selectedCropAspect,
-            onCropAspectChange = { aspect ->
-                selectedCropAspect = aspect
-                onNotify("Crop preset: ${aspect.label} (${PerspectiveCropTool::class.simpleName})")
-            },
+            onCropAspectChange = { aspect -> selectedCropAspect = aspect },
             onAddPrivacyBlur = {
-                val bmp = proxyBitmap ?: return@EditorControlsDock
-                privacyStrokes.add(PrivacyStroke(PrivacyBrushMode.PIXELATE, 120f, listOf(PointF(bmp.width / 2f, bmp.height / 2f))))
-                onNotify("Privacy blur applied to center")
+                blurModeActive = !blurModeActive
+                if (blurModeActive) {
+                    privacyStrokes.add(PrivacyStroke(PrivacyBrushMode.PIXELATE, 0.12f, listOf(NormalizedBrushPoint(0.5f, 0.5f))))
+                    onNotify("Drag on photo to blur areas")
+                } else {
+                    onNotify("Privacy blur locked")
+                }
             },
-            onAddMarkupLabel = {
-                val bmp = proxyBitmap ?: return@EditorControlsDock
-                markupItems.add(MarkupItem.TextLabel("Aero", PointF(bmp.width * 0.1f, bmp.height * 0.14f), android.graphics.Color.WHITE, 64f))
-                onNotify("Markup label added")
-            },
-            onClearOverlays = { markupItems.clear(); privacyStrokes.clear(); onNotify("Overlays cleared") },
+            onAddMarkupLabel = { showLabelDialog = true },
+            onClearOverlays = { markupItems.clear(); privacyStrokes.clear(); blurModeActive = false; onNotify("Overlays cleared") },
             onCategoryChange = { category = it },
             onStatePreviewChange = { editState = it },
             onStateCommit = { snapshot -> pushUndoSnapshot(snapshot) },
@@ -306,6 +325,20 @@ fun PhotoEditorScreen(
                     onNotify("No edit recipe in clipboard")
                 }
             },
+        )
+    }
+
+    if (showDiscardDialog) {
+        DiscardEditsDialog(onDiscard = { showDiscardDialog = false; onBack() }, onDismiss = { showDiscardDialog = false })
+    }
+    if (showLabelDialog) {
+        AddLabelDialog(
+            onAdd = { txt ->
+                proxyBitmap?.let { bmp ->
+                    markupItems.add(MarkupItem.TextLabel(txt, PointF(bmp.width * 0.1f, bmp.height * 0.14f), android.graphics.Color.WHITE, 64f))
+                }
+            },
+            onDismiss = { showLabelDialog = false },
         )
     }
 }
