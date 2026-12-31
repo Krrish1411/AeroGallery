@@ -187,7 +187,7 @@ fun PhotosScreen(
         } else {
             val currentEntryIndex by remember { derivedStateOf { gridState.firstVisibleItemIndex } }
             LazyVerticalGrid(
-                columns = GridCells.Fixed(gridColumns.coerceIn(3, 5)),
+                columns = GridCells.Fixed(gridColumns.coerceIn(2, 5)),
                 state = gridState,
                 modifier = Modifier
                     .fillMaxSize()

@@ -55,8 +55,17 @@ object IntentBridge {
         item: MediaItem,
         flags: Int = WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK,
     ): Boolean = withContext(Dispatchers.IO) {
+        val wm = WallpaperManager.getInstance(context)
+        val launchedCropper = withContext(Dispatchers.Main) {
+            runCatching {
+                val cropIntent = wm.getCropAndSetWallpaperIntent(item.contentUri)
+                cropIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.startActivity(cropIntent)
+                true
+            }.getOrDefault(false)
+        }
+        if (launchedCropper) return@withContext true
         runCatching {
-            val wm = WallpaperManager.getInstance(context)
             val bmp = context.contentResolver.openInputStream(item.contentUri)?.use { stream ->
                 BitmapFactory.decodeStream(stream)
             } ?: BitmapFactory.decodeFile(item.path) ?: return@withContext false

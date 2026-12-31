@@ -63,7 +63,7 @@ private val toolTiles = listOf(
     ToolTile("link", "Link Viewer", "Zero-trace stream", Icons.Outlined.Link),
     ToolTile("studio", "Pro Editor", "GPU shader & LUTs", Icons.Outlined.AutoAwesome),
     ToolTile("heavy", "Heavy Media", "Find largest files", Icons.Outlined.Storage),
-    ToolTile("duplicates", "Duplicate Finder", "SHA-256 & dHash", Icons.Outlined.FilterNone),
+    ToolTile("duplicates", "Duplicate Finder", "Exact & similar copies", Icons.Outlined.FilterNone),
     ToolTile("swipe", "Smart Swipe", "Isolated cleanup", Icons.Outlined.CleaningServices),
     ToolTile("jxl", "WebP Optimizer", "Lossless / HQ WebP", Icons.Outlined.Compress),
     ToolTile("date", "EXIF Date Fix", "Repair timestamps", Icons.Outlined.EditCalendar),

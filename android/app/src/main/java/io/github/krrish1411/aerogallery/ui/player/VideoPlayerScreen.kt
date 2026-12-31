@@ -31,6 +31,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as Media3Item
 import androidx.media3.common.Player
@@ -62,12 +63,11 @@ fun VideoPlayerScreen(
     val scope = rememberCoroutineScope()
 
     val player = remember(item.id) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(Media3Item.fromUri(item.contentUri))
-            prepare()
-            playWhenReady = true
+        ExoPlayer.Builder(context).setAudioAttributes(AudioAttributes.DEFAULT, true).setHandleAudioBecomingNoisy(true).build().apply {
+            setMediaItem(Media3Item.fromUri(item.contentUri)); prepare(); playWhenReady = true
         }
     }
+    val initialBrightness = remember(activity) { activity?.window?.attributes?.screenBrightness ?: -1f }
 
     val enhancer = remember(player) {
         runCatching { LoudnessEnhancer(player.audioSessionId) }.getOrNull()
@@ -123,6 +123,7 @@ fun VideoPlayerScreen(
         onDispose {
             player.removeListener(listener)
             runCatching { enhancer?.release() }
+            activity?.window?.attributes = activity?.window?.attributes?.apply { screenBrightness = initialBrightness }
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             player.release()
         }
@@ -131,14 +132,9 @@ fun VideoPlayerScreen(
     ImmersiveSystemBarsEffect(hideSystemBars = !controlsVisible)
 
     DisposableEffect(isPlaying, activity) {
-        if (isPlaying) {
-            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
+        if (isPlaying) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
     DisposableEffect(lifecycleOwner, player) {

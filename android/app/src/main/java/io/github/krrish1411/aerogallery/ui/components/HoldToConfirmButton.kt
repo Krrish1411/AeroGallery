@@ -33,6 +33,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +74,17 @@ fun HoldToConfirmButton(
                 color = if (enabled) colors.danger.copy(alpha = 0.45f) else colors.borderHairline,
                 shape = shape,
             )
-            .semantics { role = Role.Button }
+            .semantics {
+                role = Role.Button
+                onClick(label = label) {
+                    if (enabled) {
+                        currentOnConfirmed()
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(

@@ -209,7 +209,7 @@ fun VaultMediaScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = manifestError ?: "FLAG_SECURE active · RAM-only thumbnail buffer · XChaCha20-Poly1305 encrypted store.",
+                text = manifestError ?: "Screenshots blocked · Memory-only previews · Encrypted storage.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary,
             )

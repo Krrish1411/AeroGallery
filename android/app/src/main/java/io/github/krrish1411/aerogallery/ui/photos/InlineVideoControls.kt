@@ -82,7 +82,7 @@ fun InlineVideoControls(
                     onUserInteraction()
                     onTogglePlayPause()
                 },
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.size(44.dp),
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -132,7 +132,7 @@ fun InlineVideoControls(
                         onUserInteraction()
                         onSeekDeltaMs(-10_000L)
                     },
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(44.dp),
                 ) {
                     Icon(Icons.Rounded.Replay10, contentDescription = "Back 10s", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
@@ -141,7 +141,7 @@ fun InlineVideoControls(
                         onUserInteraction()
                         onSeekDeltaMs(10_000L)
                     },
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(44.dp),
                 ) {
                     Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
@@ -150,7 +150,7 @@ fun InlineVideoControls(
                         onUserInteraction()
                         onToggleMute()
                     },
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(44.dp),
                 ) {
                     Icon(
                         imageVector = if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,

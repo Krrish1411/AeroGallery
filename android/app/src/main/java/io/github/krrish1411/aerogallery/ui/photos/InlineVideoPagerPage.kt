@@ -44,6 +44,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem as Media3Item
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -107,13 +108,17 @@ fun InlineVideoPagerPage(
             var durationMs by remember(media.id) { mutableLongStateOf(media.durationMs.coerceAtLeast(0L)) }
 
             val player = remember(media.id) {
-                ExoPlayer.Builder(context).build().apply {
-                    setMediaItem(Media3Item.fromUri(media.contentUri))
-                    repeatMode = Player.REPEAT_MODE_ONE
-                    volume = 1f
-                    prepare()
-                    playWhenReady = true
-                }
+                ExoPlayer.Builder(context)
+                    .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ true)
+                    .setHandleAudioBecomingNoisy(true)
+                    .build()
+                    .apply {
+                        setMediaItem(Media3Item.fromUri(media.contentUri))
+                        repeatMode = Player.REPEAT_MODE_ONE
+                        volume = 1f
+                        prepare()
+                        playWhenReady = true
+                    }
             }
 
             DisposableEffect(player) {

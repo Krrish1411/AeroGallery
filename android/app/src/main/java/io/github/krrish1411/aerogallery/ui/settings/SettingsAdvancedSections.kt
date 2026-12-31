@@ -23,7 +23,7 @@ fun VaultSettingsSection(
     val colors = Aero.colors
     Text(
         text = if (isVaultConfigured) {
-            "Vault Active · XChaCha20-Poly1305 · BIOMETRIC_STRONG"
+            "Vault Active · Encrypted storage · Hardware fingerprint"
         } else {
             "Vault Not Set Up"
         },
@@ -32,7 +32,7 @@ fun VaultSettingsSection(
     )
     Spacer(Modifier.height(4.dp))
     Text(
-        text = "30s background grace · FLAG_SECURE · RAM-only thumbnails · Auto-excluded from scans.",
+        text = "Auto-locks after 30s · Screenshots blocked · Memory-only previews.",
         style = MaterialTheme.typography.bodyMedium,
         color = colors.textSecondary,
     )
@@ -56,42 +56,21 @@ fun VideoAndPeopleSettingsSection(
 ) {
     val colors = Aero.colors
     Text(
-        text = "Hardware-Accelerated Media3 ExoPlayer · 0 MB idle RAM",
+        text = "Hardware-Accelerated Video Player · Low memory usage",
         style = MaterialTheme.typography.bodyMedium,
         color = colors.textSecondary,
     )
-    Spacer(Modifier.height(12.dp))
-    Text(
-        text = "On-Device People Clustering",
-        style = MaterialTheme.typography.labelLarge,
-        color = colors.textPrimary,
-    )
-    Spacer(Modifier.height(4.dp))
-    Text(
-        text = if (peopleInstalled) {
-            "Installed (${formatBytes(peopleSizeBytes)}) · Vault excluded"
-        } else {
-            "Coming in v1.1 (100% offline, opt-in download)"
-        },
-        style = MaterialTheme.typography.bodyMedium.tnum(),
-        color = colors.textSecondary,
-    )
-    Spacer(Modifier.height(10.dp))
-    Button(
-        enabled = !busy,
-        onClick = if (peopleInstalled) onUninstallPeople else onInstallPeople,
-        shape = RoundedCornerShape(AeroTokens.RadiusPill),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (peopleInstalled) colors.danger else colors.accent,
-            contentColor = colors.onAccent,
-        ),
-    ) {
-        Text(
-            when {
-                busy -> "Working..."
-                peopleInstalled -> "Remove People Pack"
-                else -> "Install People Pack"
-            },
-        )
+    if (peopleInstalled) {
+        Spacer(Modifier.height(12.dp))
+        Text("On-Device People Clustering", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+        Spacer(Modifier.height(4.dp))
+        Text("Installed (${formatBytes(peopleSizeBytes)}) · Vault excluded", style = MaterialTheme.typography.bodyMedium.tnum(), color = colors.textSecondary)
+        Spacer(Modifier.height(10.dp))
+        Button(
+            enabled = !busy,
+            onClick = onUninstallPeople,
+            shape = RoundedCornerShape(AeroTokens.RadiusPill),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.danger, contentColor = colors.onAccent),
+        ) { Text(if (busy) "Working..." else "Remove People Pack") }
     }
 }
