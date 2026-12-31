@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.ui.theme.Aero
@@ -43,12 +46,13 @@ import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Frame-throttled right-edge Timeline Scrubber (36dp hitbox).
- * Uses a conflated MutableStateFlow with 16ms frame pacing so dragging across 5K+ photos
- * never floods LazyVerticalGrid layout or Binder IPC.
+ * Velocity-gated right-edge Timeline Scrubber.
+ * Outer Box uses wrapContentWidth() so the floating "July 2026" pill never clips,
+ * while touch interception stays strictly on the dedicated 36dp right-edge rail.
  */
 @Composable
 fun TimelineScrubber(
@@ -69,6 +73,8 @@ fun TimelineScrubber(
     var isDragging by remember { mutableStateOf(false) }
     var recentlyActive by remember { mutableStateOf(true) }
     var lastMonth by remember { mutableStateOf("") }
+    var lastFastMoveTimeMs by remember { mutableLongStateOf(0L) }
+    var isFastScrubbing by remember { mutableStateOf(false) }
 
     val dragFractionFlow = remember { MutableStateFlow<Float?>(null) }
 
@@ -79,6 +85,17 @@ fun TimelineScrubber(
                     .coerceIn(0, totalEntries - 1)
                 onJumpToEntry(target)
                 delay(16L)
+            }
+        }
+    }
+
+    // Flip cacheOnly back to false after 95ms of slow/paused dragging (even before finger-up).
+    LaunchedEffect(isDragging) {
+        while (isDragging) {
+            delay(60L)
+            if (isFastScrubbing && System.currentTimeMillis() - lastFastMoveTimeMs >= 95L) {
+                isFastScrubbing = false
+                onScrubbingChanged(false)
             }
         }
     }
@@ -109,55 +126,17 @@ fun TimelineScrubber(
         label = "scrubberAlpha",
     )
 
-    val pillBg = if (colors.isDark) Color(0xD91E2028) else Color(0xE6FFFFFF)
+    val pillBg = if (colors.isDark) Color(0xE614151A) else Color(0xF0FFFFFF)
     val pillBorder = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
 
     Box(
         modifier = modifier
-            .width(36.dp)
+            .wrapContentWidth()
             .fillMaxHeight()
-            .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
-            .pointerInput(anchors.size, totalEntries) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = true)
-                    down.consume()
-                    isDragging = true
-                    recentlyActive = true
-                    onScrubbingChanged(true)
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-
-                    try {
-                        val startF = (down.position.y / usableHeight).coerceIn(0f, 1f)
-                        dragFraction = startF
-                        dragFractionFlow.value = startF
-
-                        do {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                                ?: event.changes.firstOrNull()
-                                ?: continue
-                            change.consume()
-                            val next = (change.position.y / usableHeight).coerceIn(0f, 1f)
-                            dragFraction = next
-                            dragFractionFlow.value = next
-
-                            val targetIdx = (next * (totalEntries - 1)).roundToInt()
-                                .coerceIn(0, totalEntries - 1)
-                            val anchor = anchors.lastOrNull { it.entryIndex <= targetIdx }
-                            if (anchor != null && anchor.monthYear != lastMonth) {
-                                lastMonth = anchor.monthYear
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                        } while (event.changes.any { it.pressed })
-                    } finally {
-                        dragFractionFlow.value = null
-                        isDragging = false
-                        onScrubbingChanged(false)
-                    }
-                }
-            },
+            .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) },
         contentAlignment = Alignment.TopEnd,
     ) {
+        // Floating date pill + thumb handle (unclipped full width)
         Row(
             modifier = Modifier
                 .offset { IntOffset(0, (displayFraction * usableHeight).roundToInt()) }
@@ -170,13 +149,14 @@ fun TimelineScrubber(
                         .clip(RoundedCornerShape(AeroTokens.RadiusPill))
                         .background(pillBg)
                         .border(1.dp, pillBorder, RoundedCornerShape(AeroTokens.RadiusPill))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Text(
-                        text = activeAnchor.label,
-                        style = MaterialTheme.typography.labelMedium.tnum(),
+                        text = activeAnchor.monthYear,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold).tnum(),
                         color = colors.textPrimary,
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
@@ -208,5 +188,62 @@ fun TimelineScrubber(
                 }
             }
         }
+
+        // Dedicated 36dp right-edge touch rail
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .width(36.dp)
+                .fillMaxHeight()
+                .pointerInput(anchors.size, totalEntries) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = true)
+                        down.consume()
+                        isDragging = true
+                        recentlyActive = true
+                        lastFastMoveTimeMs = System.currentTimeMillis()
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+                        var prevFraction = (down.position.y / usableHeight).coerceIn(0f, 1f)
+                        try {
+                            dragFraction = prevFraction
+                            dragFractionFlow.value = prevFraction
+
+                            do {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                    ?: continue
+                                change.consume()
+                                val next = (change.position.y / usableHeight).coerceIn(0f, 1f)
+                                val delta = abs(next - prevFraction)
+                                prevFraction = next
+                                if (delta > 0.012f) {
+                                    lastFastMoveTimeMs = System.currentTimeMillis()
+                                    if (!isFastScrubbing) {
+                                        isFastScrubbing = true
+                                        onScrubbingChanged(true)
+                                    }
+                                }
+                                dragFraction = next
+                                dragFractionFlow.value = next
+
+                                val targetIdx = (next * (totalEntries - 1)).roundToInt()
+                                    .coerceIn(0, totalEntries - 1)
+                                val anchor = anchors.lastOrNull { it.entryIndex <= targetIdx }
+                                if (anchor != null && anchor.monthYear != lastMonth) {
+                                    lastMonth = anchor.monthYear
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            } while (event.changes.any { it.pressed })
+                        } finally {
+                            dragFractionFlow.value = null
+                            isDragging = false
+                            isFastScrubbing = false
+                            onScrubbingChanged(false)
+                        }
+                    }
+                },
+        )
     }
 }

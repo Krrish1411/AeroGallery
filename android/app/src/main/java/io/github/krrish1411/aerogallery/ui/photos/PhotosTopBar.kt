@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.data.MediaFilter
+import io.github.krrish1411.aerogallery.data.WarmupProgress
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
@@ -76,6 +78,8 @@ fun PhotosTopBar(
     onSearchQueryChange: (String) -> Unit,
     onCloseSearch: () -> Unit,
     onOpenFilterSheet: () -> Unit,
+    warmupProgress: WarmupProgress? = null,
+    onDismissSync: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
@@ -217,6 +221,47 @@ fun PhotosTopBar(
                             )
                         }
                     }
+                }
+            }
+
+            AnimatedVisibility(visible = warmupProgress != null && !inSelection) {
+                val p = warmupProgress ?: WarmupProgress()
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.bgSurfaceAlt.copy(alpha = 0.92f))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Syncing library · ${p.percent}%",
+                            style = MaterialTheme.typography.labelSmall.tnum(),
+                            color = colors.textSecondary,
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Dismiss sync indicator",
+                            tint = colors.textSecondary,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable { onDismissSync() },
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { p.percent / 100f },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(AeroTokens.RadiusPill)),
+                        color = colors.accent,
+                        trackColor = colors.surfaceHigh,
+                    )
                 }
             }
         }

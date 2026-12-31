@@ -67,8 +67,8 @@ data class TimelineSnapshot(
 
 private val dayShortFormatter = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault())
 private val prevYearFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault())
-private val monthYearFormatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())
-private val anchorDayFormatter = DateTimeFormatter.ofPattern("MMM yyyy · d", Locale.getDefault())
+private val monthYearFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+private val anchorDayFormatter = DateTimeFormatter.ofPattern("MMMM yyyy · d", Locale.getDefault())
 
 /**
  * Builds a flat daily-grouped timeline snapshot off the main thread.

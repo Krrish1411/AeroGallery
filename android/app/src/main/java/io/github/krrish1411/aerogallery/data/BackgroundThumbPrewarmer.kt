@@ -1,6 +1,7 @@
 package io.github.krrish1411.aerogallery.data
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import io.github.krrish1411.aerogallery.bridge.LocalThumbFetcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +13,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+@Immutable
+data class WarmupProgress(
+    val done: Int = 0,
+    val total: Int = 0,
+    val isRunning: Boolean = false,
+) {
+    val percent: Int
+        get() = if (total <= 0) 100 else ((done * 100) / total).coerceIn(0, 100)
+}
 
 /**
  * Low-priority background micro-thumbnail pre-warmer.
@@ -25,9 +36,10 @@ class BackgroundThumbPrewarmer(
     private val appContext = context.applicationContext
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val warmupDispatcher = Dispatchers.IO.limitedParallelism(2)
+    private val warmupDispatcher = Dispatchers.IO.limitedParallelism(3)
 
     val isUiBusy = MutableStateFlow(false)
+    val progress = MutableStateFlow(WarmupProgress())
     private val isPaused = MutableStateFlow(false)
     private var warmupJob: Job? = null
 
@@ -45,38 +57,70 @@ class BackgroundThumbPrewarmer(
         thumbSizePx: Int = 200,
     ) {
         warmupJob?.cancel()
-        if (items.isEmpty()) return
+        if (items.isEmpty()) {
+            progress.value = WarmupProgress()
+            return
+        }
 
         warmupJob = scope.launch(warmupDispatcher) {
-            val shouldHold = combine(isUiBusy, isPaused) { busy, paused -> busy || paused }
-
+            val total = items.size
+            val uncached = ArrayList<MediaItem>()
+            var alreadyCached = 0
             for (item in items) {
-                if (!isActive) break
-
-                val capBytes = cacheManager.getFastCacheCapMb().toLong() * 1024L * 1024L
-                val stopThreshold = (capBytes * 85L) / 100L
-                if (cacheManager.usageBytes.value >= stopThreshold) {
-                    break
-                }
-
-                if (isUiBusy.value || isPaused.value) {
-                    shouldHold.first { !it }
-                    delay(180L)
-                    if (!isActive) break
-                }
-
+                if (!isActive) return@launch
                 val existing = LocalThumbFetcher.cacheFileFor(cacheManager, item, thumbSizePx)
                 if (existing.exists() && existing.length() > 0L) {
-                    continue
+                    alreadyCached++
+                } else {
+                    uncached.add(item)
                 }
+            }
 
-                LocalThumbFetcher.warmSingleThumb(
-                    context = appContext,
-                    cacheManager = cacheManager,
-                    item = item,
-                    sizePx = thumbSizePx,
-                )
-                delay(8L)
+            if (uncached.isEmpty()) {
+                progress.value = WarmupProgress(done = total, total = total, isRunning = false)
+                return@launch
+            }
+
+            var done = alreadyCached
+            progress.value = WarmupProgress(done = done, total = total, isRunning = true)
+
+            val shouldHold = combine(isUiBusy, isPaused) { busy, paused -> busy || paused }
+            var processedSinceEmit = 0
+
+            try {
+                for (item in uncached) {
+                    if (!isActive) break
+
+                    val capBytes = cacheManager.getFastCacheCapMb().toLong() * 1024L * 1024L
+                    val stopThreshold = (capBytes * 85L) / 100L
+                    if (cacheManager.usageBytes.value >= stopThreshold) {
+                        break
+                    }
+
+                    if (isUiBusy.value || isPaused.value) {
+                        shouldHold.first { !it }
+                        delay(180L)
+                        if (!isActive) break
+                    }
+
+                    LocalThumbFetcher.warmSingleThumb(
+                        context = appContext,
+                        cacheManager = cacheManager,
+                        item = item,
+                        sizePx = thumbSizePx,
+                    )
+                    done++
+                    processedSinceEmit++
+                    if (processedSinceEmit >= 10) {
+                        processedSinceEmit = 0
+                        progress.value = WarmupProgress(done = done, total = total, isRunning = true)
+                    }
+                    if (!isUiBusy.value) {
+                        delay(3L)
+                    }
+                }
+            } finally {
+                progress.value = WarmupProgress(done = done, total = total, isRunning = false)
             }
         }
     }
@@ -84,5 +128,6 @@ class BackgroundThumbPrewarmer(
     fun cancel() {
         warmupJob?.cancel()
         warmupJob = null
+        progress.value = progress.value.copy(isRunning = false)
     }
 }

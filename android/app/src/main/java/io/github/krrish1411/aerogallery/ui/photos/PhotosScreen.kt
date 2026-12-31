@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +48,7 @@ import coil3.SingletonImageLoader
 import io.github.krrish1411.aerogallery.AeroGalleryApp
 import io.github.krrish1411.aerogallery.data.MediaFilter
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.data.WarmupProgress
 import io.github.krrish1411.aerogallery.ui.components.buildLocalThumbRequest
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
@@ -96,6 +98,14 @@ fun PhotosScreen(
     var isScrolling by remember { mutableStateOf(false) }
     var topBarVisible by remember { mutableStateOf(true) }
     var prevIndex by remember { mutableIntStateOf(0) }
+    var syncBannerDismissed by remember { mutableStateOf(false) }
+
+    val warmup by (prewarmer?.progress?.collectAsState() ?: remember { mutableStateOf(WarmupProgress()) })
+    val activeSyncProgress = if (syncBannerDismissed) {
+        null
+    } else {
+        warmup.takeIf { it.isRunning && it.total > 20 && it.percent < 100 }
+    }
 
     var snapshot by remember { mutableStateOf(TimelineSnapshot.Empty) }
     LaunchedEffect(media, activeFilter, searchQuery) {
@@ -284,6 +294,8 @@ fun PhotosScreen(
             onSearchQueryChange = { searchQuery = it },
             onCloseSearch = { searchOpen = false; searchQuery = "" },
             onOpenFilterSheet = { showFilterSheet = true },
+            warmupProgress = activeSyncProgress,
+            onDismissSync = { syncBannerDismissed = true },
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
