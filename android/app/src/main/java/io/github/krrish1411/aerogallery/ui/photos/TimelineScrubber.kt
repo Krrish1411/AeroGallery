@@ -43,7 +43,6 @@ import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.conflate
 import kotlin.math.roundToInt
 
 /**
@@ -74,16 +73,14 @@ fun TimelineScrubber(
     val dragFractionFlow = remember { MutableStateFlow<Float?>(null) }
 
     LaunchedEffect(dragFractionFlow, totalEntries) {
-        dragFractionFlow
-            .conflate()
-            .collect { fraction ->
-                if (fraction != null && totalEntries > 1) {
-                    val target = (fraction * (totalEntries - 1)).roundToInt()
-                        .coerceIn(0, totalEntries - 1)
-                    onJumpToEntry(target)
-                    delay(16L)
-                }
+        dragFractionFlow.collect { fraction ->
+            if (fraction != null && totalEntries > 1) {
+                val target = (fraction * (totalEntries - 1)).roundToInt()
+                    .coerceIn(0, totalEntries - 1)
+                onJumpToEntry(target)
+                delay(16L)
             }
+        }
     }
 
     val currentFraction = (currentEntryIndex.toFloat() / (totalEntries - 1).coerceAtLeast(1))
