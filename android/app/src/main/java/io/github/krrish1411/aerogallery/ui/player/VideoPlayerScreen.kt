@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -25,6 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as Media3Item
 import androidx.media3.common.Player
@@ -33,6 +37,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.ui.components.ImmersiveSystemBarsEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -51,6 +56,7 @@ fun VideoPlayerScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
     val player = remember(item.id) {
@@ -120,6 +126,29 @@ fun VideoPlayerScreen(
         }
     }
 
+    ImmersiveSystemBarsEffect(hideSystemBars = !controlsVisible)
+
+    DisposableEffect(isPlaying, activity) {
+        if (isPlaying) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                player.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     // Live position & duration polling every 250ms
     LaunchedEffect(player, isSeeking) {
         while (true) {
@@ -183,6 +212,7 @@ fun VideoPlayerScreen(
         AndroidView(
             factory = { ctx -> PlayerView(ctx).apply { useController = false; this.player = player } },
             update = { view ->
+                view.keepScreenOn = isPlaying
                 view.resizeMode = when (aspectMode) {
                     VideoAspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     VideoAspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL

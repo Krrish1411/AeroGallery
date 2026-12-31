@@ -1,5 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.photos
 
+import android.app.Activity
+import android.view.WindowManager
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,6 +42,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem as Media3Item
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -121,6 +126,10 @@ fun InlineVideoPagerPage(
         contentAlignment = Alignment.Center,
     ) {
         if (isCurrentPage) {
+            val activity = context as? Activity
+            val lifecycleOwner = LocalLifecycleOwner.current
+            var isPlaying by remember(media.id) { mutableStateOf(true) }
+
             val player = remember(media.id) {
                 ExoPlayer.Builder(context).build().apply {
                     setMediaItem(Media3Item.fromUri(media.contentUri))
@@ -131,7 +140,38 @@ fun InlineVideoPagerPage(
                 }
             }
             DisposableEffect(player) {
-                onDispose { player.release() }
+                val listener = object : Player.Listener {
+                    override fun onIsPlayingChanged(playing: Boolean) {
+                        isPlaying = playing
+                    }
+                }
+                player.addListener(listener)
+                onDispose {
+                    player.removeListener(listener)
+                    player.release()
+                }
+            }
+
+            DisposableEffect(isPlaying, activity) {
+                if (isPlaying) {
+                    activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                onDispose {
+                    activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+
+            DisposableEffect(lifecycleOwner, player) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                        player.pause()
+                        paused = true
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
             AndroidView(
@@ -143,6 +183,7 @@ fun InlineVideoPagerPage(
                 },
                 update = { view ->
                     view.player = player
+                    view.keepScreenOn = isPlaying
                     player.volume = if (muted) 0f else 1f
                     player.playWhenReady = !paused
                 },

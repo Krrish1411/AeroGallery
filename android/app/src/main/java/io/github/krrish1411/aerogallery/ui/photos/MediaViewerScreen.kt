@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,7 +54,9 @@ import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.AeroGalleryApp
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.platform.IntentBridge
+import io.github.krrish1411.aerogallery.ui.components.ImmersiveSystemBarsEffect
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -84,6 +89,7 @@ fun MediaViewerScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var currentPageScale by remember { mutableFloatStateOf(1f) }
+    var interactionTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(pagerState.currentPage) {
         currentPageScale = 1f
@@ -91,6 +97,14 @@ fun MediaViewerScreen(
     }
 
     val currentItem = items[pagerState.currentPage]
+    ImmersiveSystemBarsEffect(hideSystemBars = !chromeVisible)
+
+    LaunchedEffect(chromeVisible, currentItem.id, currentItem.isVideo, menuExpanded, interactionTick) {
+        if (chromeVisible && currentItem.isVideo && !menuExpanded) {
+            delay(2_800L)
+            chromeVisible = false
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -110,7 +124,10 @@ fun MediaViewerScreen(
                     media = media,
                     isCurrentPage = page == pagerState.currentPage,
                     chromeVisible = chromeVisible,
-                    onToggleChrome = { chromeVisible = !chromeVisible },
+                    onToggleChrome = {
+                        chromeVisible = !chromeVisible
+                        interactionTick++
+                    },
                     onOpenProPlayer = { onOpenVideo(media) },
                     onDismissDragY = { dy ->
                         if (page == pagerState.currentPage) dragOffsetY = dy
@@ -137,7 +154,12 @@ fun MediaViewerScreen(
 
         AnimatedVisibility(visible = chromeVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             Row(
-                modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)))
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color.White) }

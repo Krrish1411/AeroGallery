@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -96,6 +97,7 @@ fun VideoPlayerHud(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
+                .displayCutoutPadding()
                 .padding(16.dp),
         ) {
             Row(
@@ -124,6 +126,7 @@ fun VideoPlayerHud(
                     .fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.8f), Color.Transparent)))
                     .statusBarsPadding()
+                    .displayCutoutPadding()
                     .padding(horizontal = 6.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
