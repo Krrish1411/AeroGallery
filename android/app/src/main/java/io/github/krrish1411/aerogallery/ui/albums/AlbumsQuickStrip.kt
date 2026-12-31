@@ -1,6 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.albums
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Screenshot
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,6 +56,7 @@ fun AlbumsQuickStrip(
     onOpenVault: () -> Unit,
     onOpenFilter: (MediaFilter) -> Unit,
     onOpenRecycleBin: () -> Unit,
+    onOpenHeavyMedia: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
@@ -62,6 +65,7 @@ fun AlbumsQuickStrip(
         QuickUtilityItem("favorites", "Favorites", Icons.Outlined.FavoriteBorder, count = favoritesCount),
         QuickUtilityItem("videos", "Videos", Icons.Outlined.PlayCircleOutline, count = videosCount),
         QuickUtilityItem("screenshots", "Screenshots", Icons.Outlined.Screenshot, count = screenshotsCount),
+        QuickUtilityItem("heavy", "Heavy Media", Icons.Outlined.Storage),
         QuickUtilityItem("bin", "Recycle Bin", Icons.Outlined.DeleteOutline),
     )
 
@@ -73,16 +77,19 @@ fun AlbumsQuickStrip(
         items(items, key = { it.id }) { entry ->
             val bg = if (entry.isAccent) colors.accent.copy(alpha = 0.14f) else colors.bgSurfaceAlt
             val iconTint = if (entry.isAccent) colors.accent else colors.textPrimary
+            val pillShape = RoundedCornerShape(16.dp)
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(pillShape)
                     .background(bg)
+                    .then(if (colors.isDark && !entry.isAccent) Modifier.border(1.dp, colors.borderHairline, pillShape) else Modifier)
                     .clickable {
                         when (entry.id) {
                             "vault" -> onOpenVault()
                             "favorites" -> onOpenFilter(MediaFilter.FAVORITES)
                             "videos" -> onOpenFilter(MediaFilter.VIDEOS)
                             "screenshots" -> onOpenFilter(MediaFilter.SCREENSHOTS)
+                            "heavy" -> onOpenHeavyMedia()
                             "bin" -> onOpenRecycleBin()
                         }
                     }

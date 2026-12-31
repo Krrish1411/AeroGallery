@@ -193,7 +193,7 @@ fun AeroGalleryTabsScaffold(
                         pendingPhotoFilter = filter
                         onTabChange(AeroTab.PHOTOS)
                     },
-                    onOpenRecycleBin = onOpenRecycleBin,
+                    onOpenRecycleBin = onOpenRecycleBin, onOpenHeavyMedia = { onOpenTool("heavy") },
                     bottomContentPadding = 112.dp,
                 )
 

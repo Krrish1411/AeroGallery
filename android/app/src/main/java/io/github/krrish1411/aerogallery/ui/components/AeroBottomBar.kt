@@ -71,8 +71,8 @@ fun AeroBottomBar(
     val colors = Aero.colors
     val haptics = LocalHapticFeedback.current
     val dockShape = RoundedCornerShape(32.dp)
-    val dockBg = if (colors.isDark) Color(0xE6181A20) else Color(0xEBFFFFFF)
-    val dockRim = if (colors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    val dockBg = if (colors.isDark) Color(0xF0050507) else Color(0xEBFFFFFF)
+    val dockRim = if (colors.isDark) Color(0xFF22222A) else Color.Black.copy(alpha = 0.08f)
 
     Box(
         modifier = modifier

@@ -21,12 +21,12 @@ object AeroTokens {
     val LightSuccess = Color(0xFF059669)
     val LightWarning = Color(0xFFD97706)
 
-    // True AMOLED Dark Mode — Pure Pitch Black Photography Canvas
+    // True Pure AMOLED Dark Mode — Pitch Black OLED Canvas & Cards
     val DarkBgCanvas = Color(0xFF000000)
-    val DarkBgSurface = Color(0xFF0D0E11)
-    val DarkBgSurfaceAlt = Color(0xFF17191E)
-    val DarkSurfaceHigh = Color(0xFF22252C)
-    val DarkBorderHairline = Color(0xFF1F2229)
+    val DarkBgSurface = Color(0xFF000000)
+    val DarkBgSurfaceAlt = Color(0xFF070709)
+    val DarkSurfaceHigh = Color(0xFF101014)
+    val DarkBorderHairline = Color(0xFF1E1E24)
     val DarkTextPrimary = Color(0xFFF8FAFC)
     val DarkTextSecondary = Color(0xFF94A3B8)
     val DarkDanger = Color(0xFFF87171)
@@ -125,10 +125,10 @@ enum class AccentPreset(
     MATERIAL_YOU(
         id = "material_you",
         label = "Material You",
-        lightAccent = Color(0xFFE85D04),
+        lightAccent = Color(0xFF2563EB),
         lightOnAccent = Color(0xFFFFFFFF),
-        darkAccent = Color(0xFFFF8C42),
-        darkOnAccent = Color(0xFF1A0900),
+        darkAccent = Color(0xFF60A5FA),
+        darkOnAccent = Color(0xFF090D16),
     );
 
     companion object {

@@ -1,6 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.tools
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -109,11 +110,13 @@ fun ToolsScreen(
         }
 
         item(span = { GridItemSpan(maxLineSpan) }) {
+            val cardShape = RoundedCornerShape(AeroTokens.RadiusCard)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(AeroTokens.RadiusCard))
+                    .clip(cardShape)
                     .background(colors.bgSurfaceAlt)
+                    .then(if (colors.isDark) Modifier.border(1.dp, colors.borderHairline, cardShape) else Modifier)
                     .padding(16.dp),
             ) {
                 Row(
@@ -160,11 +163,13 @@ fun ToolsScreen(
         }
 
         items(toolTiles, key = { it.id }) { tile ->
+            val tileShape = RoundedCornerShape(AeroTokens.RadiusCard)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(AeroTokens.RadiusCard))
+                    .clip(tileShape)
                     .background(colors.bgSurfaceAlt)
+                    .then(if (colors.isDark) Modifier.border(1.dp, colors.borderHairline, tileShape) else Modifier)
                     .clickable {
                         when (tile.id) {
                             "bin" -> onOpenRecycleBin()

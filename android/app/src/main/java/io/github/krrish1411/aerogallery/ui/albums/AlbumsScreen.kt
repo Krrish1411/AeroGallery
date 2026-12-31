@@ -90,6 +90,7 @@ fun AlbumsScreen(
     screenshotsCount: Int = 0,
     onOpenQuickFilter: (MediaFilter) -> Unit = {},
     onOpenRecycleBin: () -> Unit = {},
+    onOpenHeavyMedia: () -> Unit = {},
     bottomContentPadding: Dp = 112.dp,
     modifier: Modifier = Modifier,
 ) {
@@ -155,6 +156,7 @@ fun AlbumsScreen(
             onOpenVault = onVaultPlaceholderClick,
             onOpenFilter = onOpenQuickFilter,
             onOpenRecycleBin = onOpenRecycleBin,
+            onOpenHeavyMedia = onOpenHeavyMedia,
         )
 
         Spacer(Modifier.height(12.dp))
