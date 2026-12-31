@@ -135,6 +135,7 @@ fun MediaViewerScreen(
                     },
                     onDismiss = onBack,
                     onOpenInfo = { onOpenInfo(media) },
+                    onUserInteraction = { interactionTick++ },
                 )
             } else {
                 ZoomablePhotoPage(

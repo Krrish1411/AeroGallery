@@ -4,15 +4,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -27,7 +34,7 @@ import io.github.krrish1411.aerogallery.ui.components.rememberLocalThumbRequest
 
 /**
  * Apple/Samsung-style bottom filmstrip scrubber for [MediaViewerScreen].
- * Syncs with HorizontalPager and highlights the active item with a crisp white border.
+ * Highlights the active item and displays a crisp play badge on video items.
  */
 @Composable
 fun ViewerFilmstripScrubber(
@@ -62,10 +69,7 @@ fun ViewerFilmstripScrubber(
             val shape = RoundedCornerShape(6.dp)
             val thumbRequest = rememberLocalThumbRequest(item = item, sizePx = 120, cacheOnly = false)
 
-            AsyncImage(
-                model = thumbRequest,
-                contentDescription = item.displayName,
-                contentScale = ContentScale.Crop,
+            Box(
                 modifier = Modifier
                     .width(if (isActive) 46.dp else 40.dp)
                     .height(52.dp)
@@ -79,7 +83,31 @@ fun ViewerFilmstripScrubber(
                         },
                     )
                     .clickable { onSelectIndex(index) },
-            )
+            ) {
+                AsyncImage(
+                    model = thumbRequest,
+                    contentDescription = item.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (item.isVideo) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(2.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .padding(2.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Video",
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
