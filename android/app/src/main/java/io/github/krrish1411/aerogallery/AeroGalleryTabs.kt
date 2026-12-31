@@ -1,10 +1,11 @@
 package io.github.krrish1411.aerogallery
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,13 +14,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.data.AeroUserSettings
 import io.github.krrish1411.aerogallery.data.AppStatusClient
 import io.github.krrish1411.aerogallery.data.AppStatusPayload
 import io.github.krrish1411.aerogallery.data.FolderSummary
+import io.github.krrish1411.aerogallery.data.MediaFilter
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
 import io.github.krrish1411.aerogallery.data.VirtualAlbumItemEntity
 import io.github.krrish1411.aerogallery.data.people.PeopleIndexWorker
@@ -72,6 +79,11 @@ fun AeroGalleryTabsScaffold(
     var selectedPerson by remember { mutableStateOf<PersonCluster?>(null) }
     var updateModalPayload by remember { mutableStateOf<AppStatusPayload?>(null) }
     var albumIdForAddPicker by remember { mutableStateOf<Long?>(null) }
+    var pendingPhotoFilter by remember { mutableStateOf<MediaFilter?>(null) }
+
+    val favoritesCount = remember(allMedia) { allMedia.count { it.isFavorite } }
+    val videosCount = remember(allMedia) { allMedia.count { it.isVideo } }
+    val screenshotsCount = remember(allMedia) { allMedia.count { it.isScreenshot } }
 
     LaunchedEffect(activeTab) {
         if (activeTab == AeroTab.SETTINGS || activeTab == AeroTab.TOOLS) {
@@ -100,10 +112,9 @@ fun AeroGalleryTabsScaffold(
         return
     }
 
-    Scaffold(
-        bottomBar = { AeroBottomBar(currentRoute = activeTab.route, onNavigate = onTabChange) },
-    ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding())) {
+    val colors = Aero.colors
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
             when (activeTab) {
                 AeroTab.PHOTOS -> PhotosScreen(
                     media = visiblePhotos,
@@ -111,6 +122,9 @@ fun AeroGalleryTabsScaffold(
                     showJxlBadge = settings.showJxlBadge,
                     activeFolderName = activeVirtualAlbum?.name ?: activeFolder?.name,
                     isLoading = isInitialLoading,
+                    bottomContentPadding = 104.dp,
+                    externalFilter = pendingPhotoFilter,
+                    onExternalFilterConsumed = { pendingPhotoFilter = null },
                     onClearFolder = {
                         onActiveFolderChange(null)
                         onActiveVirtualAlbumChange(null)
@@ -165,6 +179,17 @@ fun AeroGalleryTabsScaffold(
                     peopleInstalled = peopleInstalled,
                     people = peopleClusters,
                     onPersonClick = { selectedPerson = it },
+                    favoritesCount = favoritesCount,
+                    videosCount = videosCount,
+                    screenshotsCount = screenshotsCount,
+                    onOpenQuickFilter = { filter ->
+                        onActiveFolderChange(null)
+                        onActiveVirtualAlbumChange(null)
+                        pendingPhotoFilter = filter
+                        onTabChange(AeroTab.PHOTOS)
+                    },
+                    onOpenRecycleBin = onOpenRecycleBin,
+                    bottomContentPadding = 112.dp,
                 )
 
                 AeroTab.TOOLS -> ToolsScreen(
@@ -175,6 +200,7 @@ fun AeroGalleryTabsScaffold(
                     onOpenLinkViewer = onOpenLinkViewer,
                     onOpenProEditor = onOpenProEditor,
                     onOpenTool = onOpenTool,
+                    bottomContentPadding = 104.dp,
                 )
 
                 AeroTab.SETTINGS -> SettingsScreen(
@@ -240,9 +266,28 @@ fun AeroGalleryTabsScaffold(
                                 .onFailure { snackbarHostState.showSnackbar("Offline — unable to load developer notices") }
                         }
                     },
+                    bottomContentPadding = 104.dp,
                 )
             }
         }
+
+        // Subtle bottom scrim + floating translucent pill dock
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(104.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, colors.bgCanvas.copy(alpha = 0.85f)),
+                    ),
+                ),
+        )
+        AeroBottomBar(
+            currentRoute = activeTab.route,
+            onNavigate = onTabChange,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 
     albumIdForAddPicker?.let { targetAlbumId ->

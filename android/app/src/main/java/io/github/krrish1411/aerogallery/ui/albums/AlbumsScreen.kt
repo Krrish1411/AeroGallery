@@ -8,15 +8,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -27,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -50,9 +51,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.krrish1411.aerogallery.data.FolderSummary
+import io.github.krrish1411.aerogallery.data.MediaFilter
 import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
 import io.github.krrish1411.aerogallery.data.people.PersonCluster
 import io.github.krrish1411.aerogallery.ui.components.SlidingSegmentedPill
@@ -82,9 +85,16 @@ fun AlbumsScreen(
     peopleInstalled: Boolean = false,
     people: List<PersonCluster> = emptyList(),
     onPersonClick: (PersonCluster) -> Unit = {},
+    favoritesCount: Int = 0,
+    videosCount: Int = 0,
+    screenshotsCount: Int = 0,
+    onOpenQuickFilter: (MediaFilter) -> Unit = {},
+    onOpenRecycleBin: () -> Unit = {},
+    bottomContentPadding: Dp = 112.dp,
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var selectedTab by remember { mutableIntStateOf(0) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var newAlbumName by remember { mutableStateOf("") }
@@ -124,57 +134,33 @@ fun AlbumsScreen(
                     }
                 }
                 if (selectedTab == 1) {
-                    IconButton(onClick = { showCreateDialog = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Outlined.Add, contentDescription = "New Album", tint = colors.textPrimary)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(colors.bgSurfaceAlt)
+                            .clickable { showCreateDialog = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = "New Album", tint = colors.textPrimary, modifier = Modifier.size(20.dp))
                     }
                 }
             }
         }
 
-        // Flagship tonal Aero Vault banner card
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(AeroTokens.RadiusCard))
-                .background(colors.bgSurfaceAlt)
-                .clickable { onVaultPlaceholderClick() }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(colors.accent.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Lock,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Aero Vault",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.textPrimary,
-                )
-                Text(
-                    text = "Encrypted XChaCha20 private vault",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
-                )
-            }
-        }
+        AlbumsQuickStrip(
+            favoritesCount = favoritesCount,
+            videosCount = videosCount,
+            screenshotsCount = screenshotsCount,
+            onOpenVault = onVaultPlaceholderClick,
+            onOpenFilter = onOpenQuickFilter,
+            onOpenRecycleBin = onOpenRecycleBin,
+        )
 
         Spacer(Modifier.height(12.dp))
 
         SlidingSegmentedPill(
-            options = listOf("Folders", "Virtual Albums"),
+            options = listOf("Device Folders", "My Albums"),
             selectedIndex = selectedTab,
             onSelected = { selectedTab = it },
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -188,7 +174,7 @@ fun AlbumsScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomContentPadding + navBottom),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
@@ -204,7 +190,7 @@ fun AlbumsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(20.dp))
                                 .background(colors.bgSurfaceAlt)
                                 .clickable { onFolderClick(folder) },
                         ) {

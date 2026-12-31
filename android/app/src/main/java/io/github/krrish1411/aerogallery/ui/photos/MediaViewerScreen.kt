@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -236,22 +237,43 @@ fun MediaViewerScreen(
             visible = chromeVisible,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 20.dp),
+            modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            Row(
-                modifier = Modifier.clip(RoundedCornerShape(AeroTokens.RadiusPill)).background(AeroTokens.ViewerFab).padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f)),
+                        ),
+                    )
+                    .navigationBarsPadding()
+                    .padding(bottom = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                ViewerPillButton(Icons.Outlined.Share, "Share") { onShare(currentItem) }
-                ViewerPillButton(Icons.Outlined.Edit, "Edit") { onEditPlaceholder(currentItem) }
-                ViewerPillButton(Icons.Outlined.Info, "Info") { onOpenInfo(currentItem) }
-                ViewerPillButton(
-                    icon = if (currentItem.isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-                    description = "Favorite",
-                    tint = if (currentItem.isFavorite) AeroTokens.ViewerDanger else Color.White,
-                ) { onToggleFavorite(currentItem) }
-                ViewerPillButton(icon = Icons.Outlined.DeleteOutline, description = "Delete", tint = AeroTokens.ViewerDanger) { onDelete(currentItem) }
+                ViewerFilmstripScrubber(
+                    items = items,
+                    currentIndex = pagerState.currentPage,
+                    onSelectIndex = { targetIdx ->
+                        interactionTick++
+                        scope.launch { pagerState.scrollToPage(targetIdx) }
+                    },
+                )
+                Row(
+                    modifier = Modifier.clip(RoundedCornerShape(AeroTokens.RadiusPill)).background(AeroTokens.ViewerFab).padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ViewerPillButton(Icons.Outlined.Share, "Share") { onShare(currentItem) }
+                    ViewerPillButton(Icons.Outlined.Edit, "Edit") { onEditPlaceholder(currentItem) }
+                    ViewerPillButton(Icons.Outlined.Info, "Info") { onOpenInfo(currentItem) }
+                    ViewerPillButton(
+                        icon = if (currentItem.isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                        description = "Favorite",
+                        tint = if (currentItem.isFavorite) AeroTokens.ViewerDanger else Color.White,
+                    ) { onToggleFavorite(currentItem) }
+                    ViewerPillButton(icon = Icons.Outlined.DeleteOutline, description = "Delete", tint = AeroTokens.ViewerDanger) { onDelete(currentItem) }
+                }
             }
         }
     }

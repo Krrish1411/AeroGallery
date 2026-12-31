@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -40,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.data.formatBytes
 import io.github.krrish1411.aerogallery.ui.theme.Aero
@@ -77,9 +81,11 @@ fun ToolsScreen(
     onOpenLinkViewer: () -> Unit,
     onOpenProEditor: () -> Unit,
     onOpenTool: (String) -> Unit,
+    bottomContentPadding: Dp = 104.dp,
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val capBytes = (cacheCapMb.toLong() * 1024L * 1024L).coerceAtLeast(1L)
     val usageRatio = (cacheUsageBytes.toFloat() / capBytes.toFloat()).coerceIn(0f, 1f)
 
@@ -89,7 +95,7 @@ fun ToolsScreen(
             .fillMaxSize()
             .background(colors.bgCanvas)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomContentPadding + navBottom),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
