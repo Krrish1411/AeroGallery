@@ -4,8 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -29,10 +26,8 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,19 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import io.github.krrish1411.aerogallery.AeroGalleryApp
 import io.github.krrish1411.aerogallery.data.MediaItem
-import io.github.krrish1411.aerogallery.data.formatDuration
 import io.github.krrish1411.aerogallery.platform.IntentBridge
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
-import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -116,62 +106,18 @@ fun MediaViewerScreen(
         ) { page ->
             val media = items[page]
             if (media.isVideo) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(media.id) {
-                            detectTapGestures(onTap = { chromeVisible = !chromeVisible })
-                        }
-                        .pointerInput(media.id) {
-                            detectVerticalDragGestures(
-                                onVerticalDrag = { _, delta ->
-                                    dragOffsetY = (dragOffsetY + delta).coerceIn(-220f, 360f)
-                                },
-                                onDragEnd = {
-                                    when {
-                                        dragOffsetY > 180f -> onBack()
-                                        dragOffsetY < -120f -> onOpenInfo(media)
-                                    }
-                                    dragOffsetY = 0f
-                                },
-                                onDragCancel = { dragOffsetY = 0f },
-                            )
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AsyncImage(
-                        model = media.contentUri,
-                        contentDescription = media.displayName,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    FloatingActionButton(
-                        onClick = { onOpenVideo(media) },
-                        shape = CircleShape,
-                        containerColor = Color(0xE6141418),
-                        contentColor = Color.White,
-                        modifier = Modifier.size(68.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Play video",
-                            modifier = Modifier.size(38.dp),
-                        )
-                    }
-                    if (media.durationMs > 0L) {
-                        Text(
-                            text = formatDuration(media.durationMs),
-                            style = MaterialTheme.typography.labelMedium.tnum(),
-                            color = Color.White,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .offset(y = 54.dp)
-                                .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                                .background(Color.Black.copy(alpha = 0.72f))
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                        )
-                    }
-                }
+                InlineVideoPagerPage(
+                    media = media,
+                    isCurrentPage = page == pagerState.currentPage,
+                    chromeVisible = chromeVisible,
+                    onToggleChrome = { chromeVisible = !chromeVisible },
+                    onOpenProPlayer = { onOpenVideo(media) },
+                    onDismissDragY = { dy ->
+                        if (page == pagerState.currentPage) dragOffsetY = dy
+                    },
+                    onDismiss = onBack,
+                    onOpenInfo = { onOpenInfo(media) },
+                )
             } else {
                 ZoomablePhotoPage(
                     media = media,

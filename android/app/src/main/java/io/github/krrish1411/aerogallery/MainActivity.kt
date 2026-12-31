@@ -239,7 +239,7 @@ private fun AeroGalleryRoot(
                     scope = scope,
                     snackbarHostState = snackbarHostState,
                     refreshMedia = refreshMedia,
-                    onOpenMedia = { item -> if (item.isVideo) playerTarget = item else viewerStartItem = item },
+                    onOpenMedia = { item -> viewerStartItem = item },
                     onShareSelected = { shareTargets = it },
                     onOpenRecycleBin = { activeToolRoute = "bin" },
                     onOpenLinkViewer = { activeToolRoute = "link" },

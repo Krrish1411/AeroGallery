@@ -246,11 +246,12 @@ fun PhotosScreen(
                     }
                 }
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(gridColumns.coerceIn(2, 5)),
-                    state = gridState,
-                    modifier = Modifier
-                        .fillMaxSize()
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(gridColumns.coerceIn(2, 5)),
+                        state = gridState,
+                        modifier = Modifier
+                            .fillMaxSize()
                         .pointerInput(gridColumns) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
@@ -309,28 +310,26 @@ fun PhotosScreen(
                             )
                         }
                     }
+                    }
+                    val totalGridItems = (filtered.size + grouped.size).coerceAtLeast(1)
+                    val currentFraction by remember(totalGridItems) {
+                        derivedStateOf {
+                            (gridState.firstVisibleItemIndex.toFloat() / (totalGridItems - 1).coerceAtLeast(1))
+                                .coerceIn(0f, 1f)
+                        }
+                    }
+                    TimelineScrubber(
+                        monthLabels = monthLabels,
+                        totalItemCount = totalGridItems,
+                        currentFraction = currentFraction,
+                        onScrollToFraction = { fraction ->
+                            val target = (fraction * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
+                            scope.launch { gridState.scrollToItem(target) }
+                        },
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 8.dp),
+                    )
                 }
             }
-        }
-
-        if (filtered.isNotEmpty()) {
-            val totalGridItems = (filtered.size + grouped.size).coerceAtLeast(1)
-            val currentFraction by remember(totalGridItems) {
-                derivedStateOf {
-                    (gridState.firstVisibleItemIndex.toFloat() / (totalGridItems - 1).coerceAtLeast(1))
-                        .coerceIn(0f, 1f)
-                }
-            }
-            TimelineScrubber(
-                monthLabels = monthLabels,
-                totalItemCount = totalGridItems,
-                currentFraction = currentFraction,
-                onScrollToFraction = { fraction ->
-                    val target = (fraction * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
-                    scope.launch { gridState.scrollToItem(target) }
-                },
-                modifier = Modifier.align(Alignment.CenterEnd).padding(top = 112.dp, bottom = 16.dp),
-            )
         }
 
         if (inSelection) {
