@@ -99,11 +99,8 @@ fun VaultMediaScreen(
     val deleteOriginalLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            onNotify("Original removed from Gallery")
-        } else {
-            onNotify("Copied to Vault — original is still visible in Gallery")
-        }
+        VaultLockGuard.markFilePickerClosed()
+        onNotify(if (result.resultCode == Activity.RESULT_OK) "Original removed from Gallery" else "Copied to Vault — original is still visible in Gallery")
     }
 
     suspend fun reloadEntries() {
@@ -124,23 +121,26 @@ fun VaultMediaScreen(
 
     LaunchedEffect(pendingImports, isDecoySession) {
         if (pendingImports.isNotEmpty() && !isDecoySession) {
-            var imported = 0
+            val batchKey = masterKey.copyOf()
             val urisToDelete = mutableListOf<android.net.Uri>()
-            for (item in pendingImports) {
-                val added = vaultRepository.importMediaToVault(item.contentUri, item.displayName, masterKey, false)
-                if (added != null) {
-                    imported++
-                    if (item.contentUri.authority == MediaStore.AUTHORITY) urisToDelete.add(item.contentUri)
+            var imported = 0
+            try {
+                for (item in pendingImports) {
+                    if (vaultRepository.importMediaToVault(item.contentUri, item.displayName, batchKey, false) != null) {
+                        imported++
+                        if (item.contentUri.authority == MediaStore.AUTHORITY) urisToDelete.add(item.contentUri)
+                    }
                 }
-            }
+            } finally { batchKey.fill(0) }
             onPendingImportsConsumed()
             reloadEntries()
             onNotify("Encrypted $imported item(s) to Vault")
             if (urisToDelete.isNotEmpty()) {
+                VaultLockGuard.markFilePickerOpened()
                 runCatching {
                     val pi = MediaStore.createDeleteRequest(context.contentResolver, urisToDelete)
                     deleteOriginalLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
-                }
+                }.onFailure { VaultLockGuard.markFilePickerClosed() }
             }
         }
     }
@@ -148,23 +148,23 @@ fun VaultMediaScreen(
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         VaultLockGuard.markFilePickerClosed()
         if (uri != null) {
+            val importKey = masterKey.copyOf()
             scope.launch {
-                val added = vaultRepository.importMediaToVault(uri, "", masterKey, isDecoySession)
+                val added = try { vaultRepository.importMediaToVault(uri, "", importKey, isDecoySession) } finally { importKey.fill(0) }
                 if (added != null) {
                     reloadEntries()
                     if (uri.authority == MediaStore.AUTHORITY) {
+                        VaultLockGuard.markFilePickerOpened()
                         val launched = runCatching {
                             val pi = MediaStore.createDeleteRequest(context.contentResolver, listOf(uri))
                             deleteOriginalLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
                             true
-                        }.getOrDefault(false)
+                        }.getOrElse { VaultLockGuard.markFilePickerClosed(); false }
                         if (!launched) onNotify("Copied to Vault — original is still visible in Gallery")
                     } else {
                         onNotify("Copied to Vault — original is still visible in Gallery")
                     }
-                } else {
-                    onNotify("Could not import item")
-                }
+                } else onNotify("Could not import item")
             }
         }
     }

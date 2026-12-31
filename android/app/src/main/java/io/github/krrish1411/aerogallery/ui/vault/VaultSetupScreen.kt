@@ -1,7 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.vault
 
 import android.app.Activity
-import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -34,11 +34,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +52,7 @@ import androidx.fragment.app.FragmentActivity
 import io.github.krrish1411.aerogallery.bridge.VaultCryptoBridge
 import io.github.krrish1411.aerogallery.data.VaultBackupManager
 import io.github.krrish1411.aerogallery.platform.BiometricStrongHelper
+import io.github.krrish1411.aerogallery.platform.VaultLockGuard
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
@@ -73,6 +74,7 @@ fun VaultSetupScreen(
     val scope = rememberCoroutineScope()
     var restoreMessage by remember { mutableStateOf<String?>(null) }
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        VaultLockGuard.markFilePickerClosed()
         if (uri != null) {
             scope.launch {
                 val ok = VaultBackupManager.restoreEncryptedBackup(context, uri)
@@ -81,19 +83,17 @@ fun VaultSetupScreen(
         }
     }
 
-    DisposableEffect(Unit) {
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
-
     var pin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var decoyPin by remember { mutableStateOf("") }
-    var savedKeyConfirmed by remember { mutableStateOf(false) }
-    var pendingBioPrompt by remember { mutableStateOf(false) }
+    var savedKeyConfirmed by rememberSaveable { mutableStateOf(false) }
+    var pendingBioPrompt by rememberSaveable { mutableStateOf(false) }
     var bioStatus by remember { mutableStateOf<String?>(null) }
+    var submitting by remember { mutableStateOf(false) }
 
-    val recoveryKey = remember {
+    BackHandler(enabled = submitting) { /* ignore back while creating vault */ }
+
+    val recoveryKey = rememberSaveable {
         runCatching { VaultCryptoBridge.generateVaultRecoveryKey() }.getOrDefault("")
     }
     val nativeReady = recoveryKey.isNotEmpty()
@@ -140,7 +140,10 @@ fun VaultSetupScreen(
                     .padding(12.dp),
             )
             OutlinedButton(
-                onClick = { restoreLauncher.launch(arrayOf("*/*")) },
+                onClick = {
+                    VaultLockGuard.markFilePickerOpened()
+                    restoreLauncher.launch(arrayOf("*/*"))
+                },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(AeroTokens.RadiusPill),
             ) { Text("Restore Encrypted Backup (.aerovault)") }
@@ -216,8 +219,10 @@ fun VaultSetupScreen(
             }
 
             Button(
-                enabled = nativeReady && pinValid && decoyValid && savedKeyConfirmed,
+                enabled = !submitting && nativeReady && pinValid && decoyValid && savedKeyConfirmed,
                 onClick = {
+                    if (submitting) return@Button
+                    submitting = true
                     val enrollCallback: ((ByteArray) -> Unit)? = if (pendingBioPrompt && activity is FragmentActivity) {
                         { masterKey ->
                             val encryptCipher = BiometricStrongHelper.getEncryptCipher(context)
@@ -245,7 +250,7 @@ fun VaultSetupScreen(
                 shape = RoundedCornerShape(AeroTokens.RadiusPill),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
             ) {
-                Text("Create Encrypted Vault")
+                Text(if (submitting) "Creating Vault..." else "Create Encrypted Vault")
             }
         }
     }

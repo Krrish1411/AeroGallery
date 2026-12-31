@@ -1,5 +1,8 @@
 package io.github.krrish1411.aerogallery.ui.vault
 
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Fingerprint
@@ -31,6 +35,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.data.VaultBackupManager
 import io.github.krrish1411.aerogallery.data.VaultRepository
@@ -87,6 +93,10 @@ fun VaultSettingsSheet(
     var currentPin by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var wipePin by remember { mutableStateOf("") }
+    var pinBusy by remember { mutableStateOf(false) }
+    var wipeBusy by remember { mutableStateOf(false) }
+    val lockoutPrefs = remember(context) { context.getSharedPreferences("aero_vault_lockout", Context.MODE_PRIVATE) }
+    val pinKeyboard = remember { KeyboardOptions(keyboardType = KeyboardType.NumberPassword) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -152,62 +162,113 @@ fun VaultSettingsSheet(
 
     if (showChangePin) {
         AlertDialog(
-            onDismissRequest = { showChangePin = false },
+            onDismissRequest = { if (!pinBusy) { currentPin = ""; newPin = ""; showChangePin = false } },
             containerColor = colors.bgSurface,
             title = { Text("Change Vault PIN", color = colors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = currentPin, onValueChange = { currentPin = it.filter(Char::isDigit) }, label = { Text("Current PIN") }, singleLine = true)
-                    OutlinedTextField(value = newPin, onValueChange = { newPin = it.filter(Char::isDigit) }, label = { Text("New PIN (6+ digits)") }, singleLine = true)
+                    OutlinedTextField(
+                        value = currentPin,
+                        onValueChange = { currentPin = it.filter(Char::isDigit).take(12) },
+                        label = { Text("Current PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = pinKeyboard,
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = newPin,
+                        onValueChange = { newPin = it.filter(Char::isDigit).take(12) },
+                        label = { Text("New PIN (6+ digits)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = pinKeyboard,
+                        singleLine = true,
+                    )
                 }
             },
             confirmButton = {
                 TextButton(
+                    enabled = !pinBusy,
                     onClick = {
+                        pinBusy = true
                         scope.launch {
-                            val ok = vaultRepository.changePin(currentPin, newPin, isDecoySession)
-                            currentPin = ""; newPin = ""
-                            showChangePin = false
-                            onNotify(if (ok) "PIN updated" else "Current PIN invalid or new PIN < 6 digits")
+                            try {
+                                val ok = vaultRepository.changePin(currentPin, newPin, isDecoySession)
+                                currentPin = ""; newPin = ""
+                                showChangePin = false
+                                onNotify(if (ok) "PIN updated" else "Current PIN invalid or new PIN < 6 digits")
+                            } finally {
+                                pinBusy = false
+                            }
                         }
                     },
-                ) { Text("Save") }
+                ) { Text(if (pinBusy) "Saving..." else "Save") }
             },
-            dismissButton = { TextButton(onClick = { showChangePin = false }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton(enabled = !pinBusy, onClick = { currentPin = ""; newPin = ""; showChangePin = false }) { Text("Cancel") }
+            },
         )
     }
 
     if (showWipeConfirm) {
         AlertDialog(
-            onDismissRequest = { showWipeConfirm = false },
+            onDismissRequest = { if (!wipeBusy) { wipePin = ""; showWipeConfirm = false } },
             containerColor = colors.bgSurface,
             title = { Text("Confirm Vault Wipe", color = colors.danger) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Enter your PIN to permanently wipe all items in this session.", color = colors.textSecondary)
-                    OutlinedTextField(value = wipePin, onValueChange = { wipePin = it.filter(Char::isDigit) }, label = { Text("Confirm PIN") }, singleLine = true)
+                    OutlinedTextField(
+                        value = wipePin,
+                        onValueChange = { wipePin = it.filter(Char::isDigit).take(12) },
+                        label = { Text("Confirm PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = pinKeyboard,
+                        singleLine = true,
+                    )
                 }
             },
             confirmButton = {
                 TextButton(
+                    enabled = !wipeBusy,
                     onClick = {
+                        val now = SystemClock.elapsedRealtime()
+                        val lockUntil = lockoutPrefs.getLong("lockout_until_elapsed_ms", 0L)
+                        if (now < lockUntil) {
+                            val secs = ((lockUntil - now) / 1000L).coerceAtLeast(1L)
+                            onNotify("Too many attempts. Try again in ${secs}s")
+                            return@TextButton
+                        }
+                        wipeBusy = true
                         scope.launch {
-                            val res = vaultRepository.unlockWithSecret(wipePin)
-                            wipePin = ""
-                            if (res != null && res.first == isDecoySession) {
-                                res.second.fill(0)
-                                showWipeConfirm = false
-                                onDismiss()
-                                onWipeConfirmed()
-                            } else {
-                                res?.second?.fill(0)
-                                onNotify("Incorrect PIN")
+                            try {
+                                val res = vaultRepository.unlockWithSecret(wipePin)
+                                wipePin = ""
+                                if (res != null && res.first == isDecoySession) {
+                                    res.second.fill(0)
+                                    lockoutPrefs.edit().putInt("failed_attempts", 0).putLong("lockout_until_elapsed_ms", 0L).putLong("lockout_duration_ms", 0L).apply()
+                                    showWipeConfirm = false
+                                    onDismiss()
+                                    onWipeConfirmed()
+                                } else {
+                                    res?.second?.fill(0)
+                                    val attempts = lockoutPrefs.getInt("failed_attempts", 0) + 1
+                                    val penaltyMs = when { attempts >= 9 -> 900_000L; attempts >= 7 -> 300_000L; attempts >= 6 -> 60_000L; attempts >= 5 -> 15_000L; else -> 0L }
+                                    val boot = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
+                                    lockoutPrefs.edit().putInt("failed_attempts", attempts).putInt("boot_count", boot)
+                                        .putLong("lockout_duration_ms", penaltyMs)
+                                        .putLong("lockout_until_elapsed_ms", if (penaltyMs > 0L) now + penaltyMs else 0L).apply()
+                                    onNotify(if (penaltyMs > 0L) "Too many attempts. Locked for ${penaltyMs / 1000L}s" else "Incorrect PIN")
+                                }
+                            } finally {
+                                wipeBusy = false
                             }
                         }
                     },
-                ) { Text("Wipe", color = colors.danger) }
+                ) { Text(if (wipeBusy) "Checking..." else "Wipe", color = colors.danger) }
             },
-            dismissButton = { TextButton(onClick = { showWipeConfirm = false }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton(enabled = !wipeBusy, onClick = { wipePin = ""; showWipeConfirm = false }) { Text("Cancel") }
+            },
         )
     }
 }

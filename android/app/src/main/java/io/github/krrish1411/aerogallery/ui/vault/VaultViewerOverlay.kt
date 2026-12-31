@@ -71,6 +71,15 @@ fun VaultViewerOverlay(
     val context = LocalContext.current
     var preview by remember(entry.uuid) { mutableStateOf<Bitmap?>(null) }
     var showInfo by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var actionInFlight by remember(entry.uuid) { mutableStateOf(false) }
+
+    LaunchedEffect(actionInFlight) {
+        if (actionInFlight) {
+            kotlinx.coroutines.delay(1200L)
+            actionInFlight = false
+        }
+    }
 
     LaunchedEffect(entry.uuid) {
         if (!entry.isVideo) {
@@ -151,16 +160,42 @@ fun VaultViewerOverlay(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onExport) {
+            IconButton(
+                enabled = !actionInFlight,
+                onClick = { actionInFlight = true; onExport() },
+            ) {
                 Icon(Icons.Outlined.Download, contentDescription = "Export to Gallery", tint = Color.White)
             }
             IconButton(onClick = { showInfo = true }) {
                 Icon(Icons.Outlined.Info, contentDescription = "Info", tint = Color.White)
             }
-            IconButton(onClick = onDelete) {
+            IconButton(
+                enabled = !actionInFlight,
+                onClick = { showDeleteConfirm = true },
+            ) {
                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = AeroTokens.ViewerDanger)
             }
         }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete from Vault?") },
+            text = { Text("Permanently erase \"${entry.displayName}\"? This cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        actionInFlight = true
+                        onDelete()
+                    },
+                ) { Text("Delete", color = AeroTokens.ViewerDanger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+            },
+        )
     }
 
     if (showInfo) {
