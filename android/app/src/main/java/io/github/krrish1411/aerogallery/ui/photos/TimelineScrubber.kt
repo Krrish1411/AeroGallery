@@ -3,6 +3,7 @@ package io.github.krrish1411.aerogallery.ui.photos
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -41,22 +42,25 @@ import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlin.math.roundToInt
 
 /**
- * Dedicated 48dp right-edge Timeline Scrubber lane.
- * Immediately consumes pointer-down events inside the 48dp lane so drags NEVER
- * leak through to [PhotoGridTile] underneath and accidentally open photos.
+ * Frame-throttled right-edge Timeline Scrubber (36dp hitbox).
+ * Uses a conflated MutableStateFlow with 16ms frame pacing so dragging across 5K+ photos
+ * never floods LazyVerticalGrid layout or Binder IPC.
  */
 @Composable
 fun TimelineScrubber(
-    monthLabels: List<String>,
-    totalItemCount: Int,
-    currentFraction: Float = 0f,
-    onScrollToFraction: (Float) -> Unit,
+    anchors: List<ScrubberAnchor>,
+    totalEntries: Int,
+    currentEntryIndex: Int = 0,
+    onScrubbingChanged: (Boolean) -> Unit = {},
+    onJumpToEntry: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (monthLabels.size < 2) return
+    if (anchors.size < 2 || totalEntries < 2) return
     val colors = Aero.colors
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -66,75 +70,93 @@ fun TimelineScrubber(
     var isDragging by remember { mutableStateOf(false) }
     var recentlyActive by remember { mutableStateOf(true) }
     var lastMonth by remember { mutableStateOf("") }
-    var lastDispatchedIdx by remember { mutableIntStateOf(-1) }
 
-    val displayFraction = if (isDragging) dragFraction else currentFraction.coerceIn(0f, 1f)
-    val thumbHeightPx = with(density) { 48.dp.toPx() }
+    val dragFractionFlow = remember { MutableStateFlow<Float?>(null) }
+
+    LaunchedEffect(dragFractionFlow, totalEntries) {
+        dragFractionFlow
+            .conflate()
+            .collect { fraction ->
+                if (fraction != null && totalEntries > 1) {
+                    val target = (fraction * (totalEntries - 1)).roundToInt()
+                        .coerceIn(0, totalEntries - 1)
+                    onJumpToEntry(target)
+                    delay(16L)
+                }
+            }
+    }
+
+    val currentFraction = (currentEntryIndex.toFloat() / (totalEntries - 1).coerceAtLeast(1))
+        .coerceIn(0f, 1f)
+    val displayFraction = if (isDragging) dragFraction else currentFraction
+    val thumbHeightPx = with(density) { 46.dp.toPx() }
     val usableHeight = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
-    val activeIdx = ((displayFraction * (monthLabels.size - 1)).roundToInt())
-        .coerceIn(0, monthLabels.lastIndex)
-    val activeLabel = monthLabels[activeIdx]
 
-    LaunchedEffect(currentFraction, isDragging) {
-        if (isDragging) {
-            recentlyActive = true
-        } else {
-            recentlyActive = true
+    val activeEntryIdx = (displayFraction * (totalEntries - 1)).roundToInt()
+        .coerceIn(0, totalEntries - 1)
+    val activeAnchor = remember(anchors, activeEntryIdx) {
+        anchors.lastOrNull { it.entryIndex <= activeEntryIdx } ?: anchors.first()
+    }
+
+    LaunchedEffect(currentEntryIndex, isDragging) {
+        recentlyActive = true
+        if (!isDragging) {
             delay(1500L)
             recentlyActive = false
         }
     }
 
     val handleAlpha by animateFloatAsState(
-        targetValue = if (isDragging || recentlyActive) 1f else 0.35f,
+        targetValue = if (isDragging || recentlyActive) 1f else 0.30f,
         animationSpec = tween(durationMillis = 180),
         label = "scrubberAlpha",
     )
 
-    fun dispatchIfChanged(f: Float) {
-        val targetIdx = (f * (totalItemCount - 1).coerceAtLeast(1)).roundToInt()
-        if (targetIdx != lastDispatchedIdx) {
-            lastDispatchedIdx = targetIdx
-            onScrollToFraction(f)
-        }
-    }
+    val pillBg = if (colors.isDark) Color(0xD91E2028) else Color(0xE6FFFFFF)
+    val pillBorder = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
 
     Box(
         modifier = modifier
-            .width(48.dp)
+            .width(36.dp)
             .fillMaxHeight()
             .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
-            .pointerInput(monthLabels.size, totalItemCount) {
+            .pointerInput(anchors.size, totalEntries) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = true)
                     down.consume()
                     isDragging = true
                     recentlyActive = true
-                    lastDispatchedIdx = -1
+                    onScrubbingChanged(true)
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
-                    val startF = (down.position.y / usableHeight).coerceIn(0f, 1f)
-                    dragFraction = startF
-                    dispatchIfChanged(startF)
+                    try {
+                        val startF = (down.position.y / usableHeight).coerceIn(0f, 1f)
+                        dragFraction = startF
+                        dragFractionFlow.value = startF
 
-                    do {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                            ?: event.changes.firstOrNull()
-                            ?: continue
-                        change.consume()
-                        val next = (change.position.y / usableHeight).coerceIn(0f, 1f)
-                        dragFraction = next
-                        val idx = (next * (monthLabels.size - 1)).roundToInt()
-                            .coerceIn(0, monthLabels.lastIndex)
-                        val month = monthLabels[idx]
-                        if (month != lastMonth) {
-                            lastMonth = month
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                        dispatchIfChanged(next)
-                    } while (event.changes.any { it.pressed })
+                        do {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: event.changes.firstOrNull()
+                                ?: continue
+                            change.consume()
+                            val next = (change.position.y / usableHeight).coerceIn(0f, 1f)
+                            dragFraction = next
+                            dragFractionFlow.value = next
 
-                    isDragging = false
+                            val targetIdx = (next * (totalEntries - 1)).roundToInt()
+                                .coerceIn(0, totalEntries - 1)
+                            val anchor = anchors.lastOrNull { it.entryIndex <= targetIdx }
+                            if (anchor != null && anchor.monthYear != lastMonth) {
+                                lastMonth = anchor.monthYear
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        dragFractionFlow.value = null
+                        isDragging = false
+                        onScrubbingChanged(false)
+                    }
                 }
             },
         contentAlignment = Alignment.TopEnd,
@@ -149,11 +171,12 @@ fun TimelineScrubber(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                        .background(colors.bgSurface)
+                        .background(pillBg)
+                        .border(1.dp, pillBorder, RoundedCornerShape(AeroTokens.RadiusPill))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = activeLabel,
+                        text = activeAnchor.label,
                         style = MaterialTheme.typography.labelMedium.tnum(),
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -164,18 +187,23 @@ fun TimelineScrubber(
 
             Column(
                 modifier = Modifier
-                    .width(28.dp)
-                    .height(48.dp)
+                    .width(24.dp)
+                    .height(46.dp)
                     .alpha(handleAlpha)
                     .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                    .background(if (isDragging) colors.accent else colors.bgSurface),
+                    .background(if (isDragging) colors.accent else pillBg)
+                    .border(
+                        width = if (isDragging) 0.dp else 1.dp,
+                        color = pillBorder,
+                        shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                    ),
                 verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 repeat(3) {
                     Box(
                         modifier = Modifier
-                            .width(10.dp)
+                            .width(9.dp)
                             .height(2.dp)
                             .clip(RoundedCornerShape(1.dp))
                             .background(if (isDragging) colors.onAccent else colors.textSecondary),

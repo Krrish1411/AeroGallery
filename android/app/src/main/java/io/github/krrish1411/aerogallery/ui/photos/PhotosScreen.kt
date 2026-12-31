@@ -2,6 +2,7 @@ package io.github.krrish1411.aerogallery.ui.photos
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.Icon
@@ -33,16 +36,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
+import io.github.krrish1411.aerogallery.AeroGalleryApp
 import io.github.krrish1411.aerogallery.data.MediaFilter
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.ui.components.buildLocalThumbRequest
@@ -50,14 +59,15 @@ import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Pure photo-first edge-to-edge M3 Photos screen.
- * Single 56dp collapsible top bar (hides on scroll down, returns on scroll up),
- * zero bordered chip clutter, tonal Filter bottom sheet, 24-tile lookahead prefetcher,
- * and dedicated 48dp touch-capturing TimelineScrubber.
+ * Zero-lag 5K+ Photos screen.
+ * Builds daily-grouped timeline snapshots off the main thread, uses settle-only prefetching,
+ * gates thumbnail decoding with `cacheOnly` during sidebar scrubbing, and avoids per-pixel
+ * recomposition completely.
  */
 @Composable
 fun PhotosScreen(
@@ -76,9 +86,11 @@ fun PhotosScreen(
 ) {
     val colors = Aero.colors
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
     val thumbSizePx = if (gridColumns >= 4) 240 else 320
+    val prewarmer = (context.applicationContext as? AeroGalleryApp)?.thumbPrewarmer
 
     var activeFilter by remember { mutableStateOf(MediaFilter.ALL) }
     var searchOpen by remember { mutableStateOf(false) }
@@ -86,59 +98,62 @@ fun PhotosScreen(
     var showFilterSheet by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
     var zoomAccumulator by remember { mutableFloatStateOf(1f) }
-
-    var prevIndex by remember { mutableIntStateOf(0) }
-    var prevOffset by remember { mutableIntStateOf(0) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var isScrolling by remember { mutableStateOf(false) }
     var topBarVisible by remember { mutableStateOf(true) }
+    var prevIndex by remember { mutableIntStateOf(0) }
 
-    val filtered = remember(media, activeFilter, searchQuery) {
-        val byFilter = when (activeFilter) {
-            MediaFilter.ALL -> media
-            MediaFilter.VIDEOS -> media.filter { it.isVideo }
-            MediaFilter.JXL -> media.filter { it.isJxl }
-            MediaFilter.SCREENSHOTS -> media.filter { it.isScreenshot }
-            MediaFilter.FAVORITES -> media.filter { it.isFavorite }
-        }
-        val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) byFilter else byFilter.filter {
-            it.displayName.lowercase().contains(q) ||
-                it.bucketName.lowercase().contains(q) ||
-                it.monthYearKey.lowercase().contains(q)
+    val snapshot by produceState(
+        initialValue = TimelineSnapshot.Empty,
+        key1 = media,
+        key2 = activeFilter,
+        key3 = searchQuery,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            buildTimelineSnapshot(media, activeFilter, searchQuery)
         }
     }
 
-    val grouped = remember(filtered) { filtered.groupBy { it.monthYearKey } }
-    val monthLabels = remember(grouped) { grouped.keys.toList() }
     val inSelection = selectedIds.isNotEmpty()
     BackHandler(enabled = inSelection) { selectedIds = emptySet() }
 
-    // Collapsible top bar reacts cleanly to scroll direction
-    val scrollIndex by remember { derivedStateOf { gridState.firstVisibleItemIndex } }
-    val scrollOffset by remember { derivedStateOf { gridState.firstVisibleItemScrollOffset } }
-    LaunchedEffect(scrollIndex, scrollOffset, inSelection, searchOpen) {
-        if (inSelection || searchOpen || scrollIndex == 0) {
-            topBarVisible = true
-        } else {
-            val scrollingDown = scrollIndex > prevIndex || (scrollIndex == prevIndex && scrollOffset > prevOffset + 24)
-            val scrollingUp = scrollIndex < prevIndex || (scrollIndex == prevIndex && scrollOffset < prevOffset - 24)
-            if (scrollingDown) topBarVisible = false
-            else if (scrollingUp) topBarVisible = true
-        }
-        prevIndex = scrollIndex
-        prevOffset = scrollOffset
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.isScrollInProgress }.collect { isScrolling = it }
     }
 
-    // 24-tile lookahead prefetcher for zero-stutter scrolling
-    LaunchedEffect(scrollIndex, filtered.size, thumbSizePx) {
-        if (filtered.isEmpty()) return@LaunchedEffect
-        val start = scrollIndex.coerceIn(0, filtered.lastIndex)
-        val end = (start + 24).coerceAtMost(filtered.size)
-        val loader = SingletonImageLoader.get(context)
-        withContext(Dispatchers.IO) {
-            for (idx in start until end) {
-                loader.enqueue(buildLocalThumbRequest(context, filtered[idx], thumbSizePx))
+    LaunchedEffect(isScrubbing, isScrolling, prewarmer) {
+        prewarmer?.setUiBusy(isScrubbing || isScrolling)
+    }
+
+    // Coarse row-boundary top bar collapse (never reads per-pixel scroll offset).
+    LaunchedEffect(gridState, inSelection, searchOpen) {
+        snapshotFlow { gridState.firstVisibleItemIndex }.collect { idx ->
+            if (inSelection || searchOpen || idx == 0) {
+                topBarVisible = true
+            } else if (idx > prevIndex + 1) {
+                topBarVisible = false
+            } else if (idx < prevIndex) {
+                topBarVisible = true
             }
+            prevIndex = idx
         }
+    }
+
+    // Settle-only viewport prefetcher: zero decode queue flood during active fling/scrub.
+    LaunchedEffect(gridState, snapshot, thumbSizePx, isScrubbing) {
+        snapshotFlow { gridState.isScrollInProgress to gridState.firstVisibleItemIndex }
+            .collect { (scrolling, firstIdx) ->
+                if (scrolling || isScrubbing) return@collect
+                delay(90L)
+                val entries = snapshot.entries
+                if (entries.isEmpty()) return@collect
+                val loader = SingletonImageLoader.get(context)
+                val end = (firstIdx + 28).coerceAtMost(entries.lastIndex)
+                for (i in firstIdx.coerceAtLeast(0)..end) {
+                    val tile = entries.getOrNull(i) as? TimelineEntry.MediaTile ?: continue
+                    loader.enqueue(buildLocalThumbRequest(context, tile.item, thumbSizePx, cacheOnly = false))
+                }
+            }
     }
 
     Box(
@@ -164,9 +179,9 @@ fun PhotosScreen(
                 onOpenFilterSheet = { showFilterSheet = true },
             )
 
-            if (isLoading && filtered.isEmpty()) {
+            if (isLoading && snapshot.entries.isEmpty()) {
                 PhotosShimmerGrid(columns = gridColumns)
-            } else if (filtered.isEmpty()) {
+            } else if (snapshot.entries.isEmpty()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(44.dp))
@@ -177,9 +192,10 @@ fun PhotosScreen(
                     }
                 }
             } else {
+                val currentEntryIndex by remember { derivedStateOf { gridState.firstVisibleItemIndex } }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(gridColumns.coerceIn(2, 5)),
+                        columns = GridCells.Fixed(gridColumns.coerceIn(3, 5)),
                         state = gridState,
                         modifier = Modifier
                             .fillMaxSize()
@@ -192,11 +208,13 @@ fun PhotosScreen(
                                             val zoom = event.calculateZoom()
                                             if (zoom != 1f) {
                                                 zoomAccumulator *= zoom
-                                                if (zoomAccumulator > 1.28f && gridColumns > 2) {
+                                                if (zoomAccumulator > 1.28f && gridColumns > 3) {
                                                     onColumnsChange(gridColumns - 1)
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     zoomAccumulator = 1f
                                                 } else if (zoomAccumulator < 0.78f && gridColumns < 5) {
                                                     onColumnsChange(gridColumns + 1)
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     zoomAccumulator = 1f
                                                 }
                                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
@@ -214,50 +232,88 @@ fun PhotosScreen(
                         horizontalArrangement = Arrangement.spacedBy(AeroTokens.GridGap),
                         verticalArrangement = Arrangement.spacedBy(AeroTokens.GridGap),
                     ) {
-                        grouped.forEach { (month, itemsInMonth) ->
-                            item(span = { GridItemSpan(maxLineSpan) }, key = "hdr_$month") {
-                                Text(
-                                    text = month,
-                                    style = MaterialTheme.typography.titleMedium.tnum(),
-                                    color = colors.textPrimary,
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                )
-                            }
-                            items(items = itemsInMonth, key = { it.id }, contentType = { "media_tile" }) { item ->
-                                val isSelected = selectedIds.contains(item.id)
-                                PhotoGridTile(
-                                    item = item,
-                                    isSelected = isSelected,
-                                    showJxlBadge = showJxlBadge,
-                                    thumbSizePx = thumbSizePx,
-                                    onClick = {
-                                        if (inSelection) {
-                                            selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
-                                        } else {
-                                            onOpenMedia(item)
+                        items(
+                            items = snapshot.entries,
+                            key = { entry ->
+                                when (entry) {
+                                    is TimelineEntry.DayHeader -> "day_${entry.dayKey}"
+                                    is TimelineEntry.MediaTile -> entry.item.id
+                                }
+                            },
+                            span = { entry ->
+                                when (entry) {
+                                    is TimelineEntry.DayHeader -> GridItemSpan(maxLineSpan)
+                                    is TimelineEntry.MediaTile -> GridItemSpan(1)
+                                }
+                            },
+                            contentType = { entry ->
+                                when (entry) {
+                                    is TimelineEntry.DayHeader -> "day_header"
+                                    is TimelineEntry.MediaTile -> "photo_tile"
+                                }
+                            },
+                        ) { entry ->
+                            when (entry) {
+                                is TimelineEntry.DayHeader -> {
+                                    val allDaySelected = entry.itemIds.isNotEmpty() && entry.itemIds.all { it in selectedIds }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(text = entry.title, style = MaterialTheme.typography.titleMedium.tnum(), color = colors.textPrimary)
+                                            if (entry.subtitle.isNotEmpty()) {
+                                                Text(text = entry.subtitle, style = MaterialTheme.typography.bodySmall.tnum(), color = colors.textSecondary)
+                                            }
                                         }
-                                    },
-                                    onLongClick = { selectedIds = selectedIds + item.id },
-                                )
+                                        if (inSelection) {
+                                            Text(
+                                                text = if (allDaySelected) "Deselect" else "Select",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.accent,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(AeroTokens.RadiusPill))
+                                                    .clickable {
+                                                        selectedIds = if (allDaySelected) selectedIds - entry.itemIds.toSet() else selectedIds + entry.itemIds
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                is TimelineEntry.MediaTile -> {
+                                    val item = entry.item
+                                    val isSelected = selectedIds.contains(item.id)
+                                    PhotoGridTile(
+                                        item = item,
+                                        isSelected = isSelected,
+                                        showJxlBadge = showJxlBadge,
+                                        thumbSizePx = thumbSizePx,
+                                        inSelectionMode = inSelection,
+                                        cacheOnly = isScrubbing,
+                                        onClick = {
+                                            if (inSelection) {
+                                                selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
+                                            } else {
+                                                onOpenMedia(item)
+                                            }
+                                        },
+                                        onLongClick = { selectedIds = selectedIds + item.id },
+                                    )
+                                }
                             }
                         }
                     }
 
-                    val totalGridItems = (filtered.size + grouped.size).coerceAtLeast(1)
-                    val currentFraction by remember(totalGridItems) {
-                        derivedStateOf {
-                            (gridState.firstVisibleItemIndex.toFloat() / (totalGridItems - 1).coerceAtLeast(1))
-                                .coerceIn(0f, 1f)
-                        }
-                    }
                     TimelineScrubber(
-                        monthLabels = monthLabels,
-                        totalItemCount = totalGridItems,
-                        currentFraction = currentFraction,
-                        onScrollToFraction = { fraction ->
-                            val target = (fraction * (totalGridItems - 1)).toInt().coerceIn(0, totalGridItems - 1)
-                            scope.launch { gridState.scrollToItem(target) }
-                        },
+                        anchors = snapshot.anchors,
+                        totalEntries = snapshot.entries.size,
+                        currentEntryIndex = currentEntryIndex,
+                        onScrubbingChanged = { isScrubbing = it },
+                        onJumpToEntry = { target -> scope.launch { gridState.scrollToItem(target) } },
                         modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 8.dp),
                     )
                 }
@@ -265,7 +321,7 @@ fun PhotosScreen(
         }
 
         if (inSelection) {
-            val selectedItems = filtered.filter { selectedIds.contains(it.id) }
+            val selectedItems = snapshot.filteredMedia.filter { selectedIds.contains(it.id) }
             PhotosSelectionBar(
                 onShare = { onShareSelected(selectedItems) },
                 onFavorite = { onFavoriteSelected(selectedItems); selectedIds = emptySet() },
