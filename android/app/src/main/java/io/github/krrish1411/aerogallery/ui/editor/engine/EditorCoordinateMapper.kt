@@ -65,6 +65,26 @@ object EditorCoordinateMapper {
     }
 
     /**
+     * Computes the inner unframed photo rect inside a fitted EXIF-framed bitmap rect
+     * so privacy brush touches map accurately to the unframed image coordinates.
+     */
+    fun computeInnerImageRect(
+        fittedFrameRect: FittedRect,
+        contentWidth: Int,
+        contentHeight: Int,
+        frameWidth: Int,
+        frameHeight: Int,
+        sidePad: Int,
+    ): FittedRect {
+        if (frameWidth <= 0 || frameHeight <= 0) return fittedFrameRect
+        val sx = fittedFrameRect.width / frameWidth.toFloat()
+        val sy = fittedFrameRect.height / frameHeight.toFloat()
+        val left = fittedFrameRect.left + sidePad * sx
+        val top = fittedFrameRect.top + sidePad * sy
+        return FittedRect(left, top, left + contentWidth * sx, top + contentHeight * sy)
+    }
+
+    /**
      * Resolution-proportional mosaic/blur block size so 1440px preview and 4096px export match.
      */
     fun computeScaledBlockSize(minDim: Int, strengthIndex: Int): Int {

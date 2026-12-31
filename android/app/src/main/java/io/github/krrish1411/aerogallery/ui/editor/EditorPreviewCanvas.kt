@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.bridge.AeroRustBridge.RgbHistogram
 import io.github.krrish1411.aerogallery.ui.components.SvgHistogramChart
 import io.github.krrish1411.aerogallery.ui.editor.engine.EditorCoordinateMapper
+import io.github.krrish1411.aerogallery.ui.editor.tools.ExifFrameRenderer
 import io.github.krrish1411.aerogallery.ui.editor.tools.NormalizedBrushPoint
 import io.github.krrish1411.aerogallery.ui.editor.tools.PrivacyBrushMode
 import io.github.krrish1411.aerogallery.ui.editor.tools.PrivacyStroke
@@ -41,40 +42,55 @@ internal fun EditorPreviewCanvas(
     showHistogram: Boolean,
     histogram: RgbHistogram?,
     privacyStrokes: SnapshotStateList<PrivacyStroke>,
+    frameEnabled: Boolean,
+    unframedContentSize: Pair<Int, Int>?,
+    onStrokeMutated: () -> Unit,
     onShowOriginalChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .pointerInput(itemId, blurModeActive, previewBitmap?.width, previewBitmap?.height) {
+            .pointerInput(itemId, blurModeActive, previewBitmap?.width, previewBitmap?.height, frameEnabled, unframedContentSize) {
                 if (blurModeActive) {
                     var activePoints: MutableList<NormalizedBrushPoint>? = null
                     var activeIdx = -1
                     detectDragGestures(
                         onDragStart = { start ->
                             val bmp = previewBitmap ?: return@detectDragGestures
-                            val rect = EditorCoordinateMapper.computeFittedImageRect(
+                            val fitted = EditorCoordinateMapper.computeFittedImageRect(
                                 size.width.toFloat(), size.height.toFloat(), bmp.width, bmp.height,
                             )
-                            val mapped = EditorCoordinateMapper.mapDisplayPointToNormalized(start.x, start.y, rect)
+                            val targetRect = if (frameEnabled && unframedContentSize != null) {
+                                val (cw, ch) = unframedContentSize
+                                val (sidePad, _) = ExifFrameRenderer.computeFramePadding(cw, ch)
+                                EditorCoordinateMapper.computeInnerImageRect(fitted, cw, ch, bmp.width, bmp.height, sidePad)
+                            } else fitted
+                            val mapped = EditorCoordinateMapper.mapDisplayPointToNormalized(start.x, start.y, targetRect)
                                 ?: return@detectDragGestures
                             val list = mutableListOf(NormalizedBrushPoint(mapped.first, mapped.second))
                             activePoints = list
                             privacyStrokes.add(PrivacyStroke(PrivacyBrushMode.PIXELATE, 0.08f, list.toList()))
                             activeIdx = privacyStrokes.lastIndex
+                            onStrokeMutated()
                         },
                         onDrag = { change, _ ->
                             val bmp = previewBitmap ?: return@detectDragGestures
                             val pts = activePoints ?: return@detectDragGestures
-                            val rect = EditorCoordinateMapper.computeFittedImageRect(
+                            val fitted = EditorCoordinateMapper.computeFittedImageRect(
                                 size.width.toFloat(), size.height.toFloat(), bmp.width, bmp.height,
                             )
-                            val mapped = EditorCoordinateMapper.mapDisplayPointToNormalized(change.position.x, change.position.y, rect)
+                            val targetRect = if (frameEnabled && unframedContentSize != null) {
+                                val (cw, ch) = unframedContentSize
+                                val (sidePad, _) = ExifFrameRenderer.computeFramePadding(cw, ch)
+                                EditorCoordinateMapper.computeInnerImageRect(fitted, cw, ch, bmp.width, bmp.height, sidePad)
+                            } else fitted
+                            val mapped = EditorCoordinateMapper.mapDisplayPointToNormalized(change.position.x, change.position.y, targetRect)
                                 ?: return@detectDragGestures
                             pts.add(NormalizedBrushPoint(mapped.first, mapped.second))
                             if (activeIdx in privacyStrokes.indices) {
                                 privacyStrokes[activeIdx] = privacyStrokes[activeIdx].copy(points = pts.toList())
+                                onStrokeMutated()
                             }
                             change.consume()
                         },

@@ -12,13 +12,18 @@ import io.github.krrish1411.aerogallery.bridge.AeroRustBridge.ParsedMediaMetadat
  */
 object ExifFrameRenderer {
 
+    fun computeFramePadding(sourceWidth: Int, sourceHeight: Int): Pair<Int, Int> {
+        val sidePad = (sourceWidth * 0.045f).toInt().coerceAtLeast(24)
+        val bottomPad = (sourceHeight * 0.11f).toInt().coerceAtLeast(88)
+        return sidePad to bottomPad
+    }
+
     fun renderFrame(
         source: Bitmap,
         metadata: ParsedMediaMetadata,
         darkTheme: Boolean,
     ): Bitmap {
-        val sidePad = (source.width * 0.045f).toInt().coerceAtLeast(24)
-        val bottomPad = (source.height * 0.11f).toInt().coerceAtLeast(88)
+        val (sidePad, bottomPad) = computeFramePadding(source.width, source.height)
         val outW = source.width + sidePad * 2
         val outH = source.height + sidePad + bottomPad
 
