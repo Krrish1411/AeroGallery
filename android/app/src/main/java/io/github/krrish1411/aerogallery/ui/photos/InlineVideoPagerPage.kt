@@ -48,9 +48,11 @@ import androidx.media3.common.MediaItem as Media3Item
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.ui.components.rememberLocalThumbRequest
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -227,6 +229,8 @@ fun InlineVideoPagerPage(
                     factory = { ctx ->
                         PlayerView(ctx).apply {
                             useController = false
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            setShutterBackgroundColor(android.graphics.Color.BLACK)
                             this.player = player
                         }
                     },
@@ -287,8 +291,9 @@ fun InlineVideoPagerPage(
                 )
             }
         } else {
+            val previewReq = rememberLocalThumbRequest(media, sizePx = 256, cacheOnly = false)
             AsyncImage(
-                model = media.contentUri,
+                model = previewReq,
                 contentDescription = media.displayName,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),

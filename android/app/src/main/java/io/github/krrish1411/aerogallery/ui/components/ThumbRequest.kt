@@ -56,8 +56,7 @@ fun buildLocalThumbRequest(
         .data(key)
         .size(sizePx)
         .precision(Precision.INEXACT)
-        .bitmapConfig(Bitmap.Config.RGB_565)
-        .memoryCacheKey("lt_${item.id}_${item.dateModifiedSec}_$sizePx")
+        .memoryCacheKey("lt_${item.id}_${item.dateModifiedSec}_sq256")
         .memoryCachePolicy(CachePolicy.ENABLED)
         .diskCachePolicy(CachePolicy.DISABLED) // L2 WebP disk cache is handled directly by LocalThumbFetcher
         .crossfade(false)
@@ -67,11 +66,41 @@ fun buildLocalThumbRequest(
 @Composable
 fun rememberLocalThumbRequest(
     item: MediaItem,
-    sizePx: Int = 240,
+    sizePx: Int = 256,
     cacheOnly: Boolean = false,
 ): ImageRequest {
     val context = LocalContext.current
     return remember(item.id, item.dateModifiedSec, sizePx, cacheOnly) {
         buildLocalThumbRequest(context, item, sizePx, cacheOnly)
+    }
+}
+
+/**
+ * High-resolution fullscreen request (up to 4096px, ARGB_8888, Precision.EXACT).
+ * Displays the already-cached sq256 thumbnail immediately as a 0ms RAM placeholder.
+ */
+@Composable
+fun rememberFullResPhotoRequest(item: MediaItem): ImageRequest {
+    val context = LocalContext.current
+    return remember(item.id, item.dateModifiedSec, item.width, item.height) {
+        val maxTex = 4096
+        val builder = ImageRequest.Builder(context)
+            .data(item.contentUri)
+            .bitmapConfig(Bitmap.Config.ARGB_8888)
+            .precision(Precision.EXACT)
+            .placeholderMemoryCacheKey("lt_${item.id}_${item.dateModifiedSec}_sq256")
+            .memoryCacheKey("full_${item.id}_${item.dateModifiedSec}")
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.DISABLED)
+            .crossfade(false)
+        if (item.width > 0 && item.height > 0) {
+            val scale = minOf(1f, maxTex.toFloat() / maxOf(item.width, item.height).toFloat())
+            val w = (item.width * scale).toInt().coerceAtLeast(1)
+            val h = (item.height * scale).toInt().coerceAtLeast(1)
+            builder.size(w, h)
+        } else {
+            builder.size(coil3.size.Size.ORIGINAL)
+        }
+        builder.build()
     }
 }

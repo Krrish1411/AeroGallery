@@ -18,6 +18,7 @@ import io.github.krrish1411.aerogallery.data.MediaRepository
 import io.github.krrish1411.aerogallery.data.VaultRepository
 import io.github.krrish1411.aerogallery.data.people.PeopleAddonManager
 import okio.Path.Companion.toOkioPath
+import java.io.File
 
 class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
 
@@ -57,7 +58,7 @@ class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
             }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(cacheManager.getThumbCacheDir().toOkioPath())
+                    .directory(File(cacheDir, "coil_disk").apply { mkdirs() }.toOkioPath())
                     .maxSizeBytes(capMb.toLong() * 1024L * 1024L)
                     .build()
             }

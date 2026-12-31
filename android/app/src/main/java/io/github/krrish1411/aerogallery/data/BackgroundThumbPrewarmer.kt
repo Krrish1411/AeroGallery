@@ -42,6 +42,7 @@ class BackgroundThumbPrewarmer(
     val progress = MutableStateFlow(WarmupProgress())
     private val isPaused = MutableStateFlow(false)
     private var warmupJob: Job? = null
+    @Volatile private var legacyCleaned = false
 
     fun setUiBusy(busy: Boolean) {
         isUiBusy.value = busy
@@ -63,6 +64,17 @@ class BackgroundThumbPrewarmer(
         }
 
         warmupJob = scope.launch(warmupDispatcher) {
+            if (!legacyCleaned) {
+                legacyCleaned = true
+                val dir = cacheManager.getThumbCacheDir()
+                dir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.startsWith("t_") && !f.name.endsWith("_sq256.webp")) {
+                        f.delete()
+                    }
+                }
+                cacheManager.refreshUsage()
+            }
+
             val total = items.size
             val uncached = ArrayList<MediaItem>()
             var alreadyCached = 0

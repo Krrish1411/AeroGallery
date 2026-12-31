@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.ui.components.rememberFullResPhotoRequest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -196,8 +197,9 @@ fun ZoomablePhotoPage(
             },
         contentAlignment = Alignment.Center,
     ) {
+        val fullRequest = rememberFullResPhotoRequest(media)
         AsyncImage(
-            model = media.contentUri,
+            model = fullRequest,
             contentDescription = media.displayName,
             contentScale = ContentScale.Fit,
             modifier = Modifier
