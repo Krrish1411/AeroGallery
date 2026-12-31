@@ -48,6 +48,8 @@ fun MainActivityOverlays(
     recycleBinDays: Int,
     vaultRoute: String?,
     activeVaultKey: ByteArray?,
+    pendingVaultImports: List<MediaItem> = emptyList(),
+    onPendingVaultImportsConsumed: () -> Unit = {},
     activeToolRoute: String?,
     viewerStartItem: MediaItem?,
     editorTarget: MediaItem?,
@@ -127,12 +129,14 @@ fun MainActivityOverlays(
                     onVaultRouteChange(if (isDecoy) "open_decoy" else "open_real")
                 },
                 onSubmitSecret = { secret -> app.vaultRepository.unlockWithSecret(secret) },
-                expectedPinLength = app.vaultRepository.configuredPinLength(),
+                expectedPinLength = 0,
             )
             (vaultRoute == "open_real" || vaultRoute == "open_decoy") && activeVaultKey != null -> VaultMediaScreen(
                 vaultRepository = app.vaultRepository,
                 masterKey = activeVaultKey,
                 isDecoySession = vaultRoute == "open_decoy",
+                pendingImports = pendingVaultImports,
+                onPendingVaultImportsConsumed = onPendingVaultImportsConsumed,
                 onLockAndExit = {
                     activeVaultKey.fill(0)
                     onVaultKeyChange(null)

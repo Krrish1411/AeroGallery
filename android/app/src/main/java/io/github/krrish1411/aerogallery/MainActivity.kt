@@ -40,6 +40,8 @@ import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.welcome.WelcomeScreen
 import io.github.krrish1411.aerogallery.ui.welcome.WelcomeViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,6 +50,7 @@ import java.io.File
 class MainActivity : FragmentActivity() {
     val vaultAutoLockTick = MutableStateFlow(0)
     val mediaRefreshTick = MutableStateFlow(0)
+    private var backgroundLockJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,11 +63,20 @@ class MainActivity : FragmentActivity() {
         BiometricStrongHelper.clearPendingAuth()
         VaultLockGuard.recordBackgroundPause()
         (application as AeroGalleryApp).thumbPrewarmer.setPaused(true)
+        backgroundLockJob?.cancel()
+        if (!VaultLockGuard.isFilePickerOpen()) {
+            backgroundLockJob = lifecycleScope.launch {
+                delay(30_000L)
+                vaultAutoLockTick.value += 1
+            }
+        }
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        backgroundLockJob?.cancel()
+        backgroundLockJob = null
         val app = application as AeroGalleryApp
         app.thumbPrewarmer.setPaused(false)
         if (VaultLockGuard.shouldAutoLockOnResume(graceMs = 30_000L)) {
@@ -112,6 +124,7 @@ private fun AeroGalleryRoot(
     var vaultRoute by remember { mutableStateOf<String?>(null) }
     var activeVaultKey by remember { mutableStateOf<ByteArray?>(null) }
     var returnToAlbumsOnBack by remember { mutableStateOf(false) }
+    var pendingVaultImports by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     val autoLockSignal by vaultAutoLockTick.collectAsState()
     val resumeRefreshSignal by mediaRefreshTick.collectAsState()
 
@@ -256,6 +269,10 @@ private fun AeroGalleryRoot(
                     onOpenProEditor = { showEditorPicker = true },
                     onOpenTool = { id -> activeToolRoute = id },
                     onOpenVault = { vaultRoute = if (app.vaultRepository.isConfigured()) "gate" else "setup" },
+                    onQueueVaultImport = { items ->
+                        pendingVaultImports = items
+                        vaultRoute = if (app.vaultRepository.isConfigured()) "gate" else "setup"
+                    },
                     onMarkOpenedFromAlbums = { returnToAlbumsOnBack = true },
                     onClearFolderAndReturn = {
                         activeFolder = null
@@ -275,6 +292,8 @@ private fun AeroGalleryRoot(
                     recycleBinDays = settings.recycleBinDays,
                     vaultRoute = vaultRoute,
                     activeVaultKey = activeVaultKey,
+                    pendingVaultImports = pendingVaultImports,
+                    onPendingVaultImportsConsumed = { pendingVaultImports = emptyList() },
                     activeToolRoute = activeToolRoute,
                     viewerStartItem = viewerStartItem,
                     editorTarget = editorTarget,

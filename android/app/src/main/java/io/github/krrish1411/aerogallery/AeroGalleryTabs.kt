@@ -68,8 +68,8 @@ fun AeroGalleryTabsScaffold(
     onOpenRecycleBin: () -> Unit,
     onOpenLinkViewer: () -> Unit,
     onOpenProEditor: () -> Unit,
-    onOpenTool: (String) -> Unit,
-    onOpenVault: () -> Unit,
+    onOpenTool: (String) -> Unit, onOpenVault: () -> Unit,
+    onQueueVaultImport: (List<MediaItem>) -> Unit = { onOpenVault() },
     onMarkOpenedFromAlbums: () -> Unit = {},
     onClearFolderAndReturn: () -> Unit = { onActiveFolderChange(null); onActiveVirtualAlbumChange(null) },
 ) {
@@ -144,7 +144,7 @@ fun AeroGalleryTabsScaffold(
                         }
                     },
                     onAddSelectedToAlbum = { pendingAlbumAddItems = it },
-                    onMoveSelectedToVault = { onOpenVault() },
+                    onMoveSelectedToVault = onQueueVaultImport,
                 )
 
                 AeroTab.ALBUMS -> AlbumsScreen(

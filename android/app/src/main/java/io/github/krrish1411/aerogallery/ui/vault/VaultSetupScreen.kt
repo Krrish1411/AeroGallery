@@ -82,8 +82,8 @@ fun VaultSetupScreen(
         runCatching { VaultCryptoBridge.generateVaultRecoveryKey() }.getOrDefault("")
     }
     val nativeReady = recoveryKey.isNotEmpty()
-    val pinValid = pin.length >= 4 && pin == confirmPin
-    val decoyValid = decoyPin.isEmpty() || (decoyPin.length >= 4 && decoyPin != pin)
+    val pinValid = pin.length >= 6 && pin == confirmPin
+    val decoyValid = decoyPin.isEmpty() || (decoyPin.length >= 6 && decoyPin != pin)
 
     Column(
         modifier = Modifier
@@ -123,7 +123,7 @@ fun VaultSetupScreen(
             OutlinedTextField(
                 value = pin,
                 onValueChange = { if (it.length <= 12 && it.all(Char::isDigit)) pin = it },
-                label = { Text("Create Vault PIN (4-12 digits)") },
+                label = { Text("Create Vault PIN (6-12 digits)") },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 singleLine = true,
@@ -141,7 +141,7 @@ fun VaultSetupScreen(
             OutlinedTextField(
                 value = decoyPin,
                 onValueChange = { if (it.length <= 12 && it.all(Char::isDigit)) decoyPin = it },
-                label = { Text("Decoy PIN (optional, 4-12 digits)") },
+                label = { Text("Decoy PIN (optional, 6-12 digits)") },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 singleLine = true,

@@ -1,6 +1,7 @@
 package io.github.krrish1411.aerogallery.ui.vault
 
 import android.app.Activity
+import android.content.Context
 import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,30 +52,44 @@ import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlinx.coroutines.launch
 
+private const val LOCKOUT_PREFS = "aero_vault_lockout"
+private const val KEY_FAILED = "failed_attempts"
+private const val KEY_LOCK_UNTIL = "lockout_until_ms"
+
+private fun backoffMs(attempts: Int): Long = when {
+    attempts >= 9 -> 900_000L // 15 min
+    attempts >= 7 -> 300_000L // 5 min
+    attempts >= 6 -> 60_000L  // 60 sec
+    attempts >= 5 -> 15_000L  // 15 sec
+    else -> 0L
+}
+
 /**
- * Aero Vault Gate Screen (Vault 2.0).
- * Explicit Unlock/Check button (no Argon2id thrashing on every digit tap),
- * immediate error feedback with backoff after 5 attempts, and biometric enrollment check.
+ * Hardened Aero Vault Gate Screen.
+ * - No auto-submit (hides PIN length & supports decoy PINs of any length).
+ * - Persists failed attempt count and exponential lockout (15s -> 60s -> 5m -> 15m).
+ * - Recovery dialog rejects numeric PINs and accepts only valid formatted recovery keys.
  */
 @Composable
 fun VaultGateScreen(
     onBack: () -> Unit,
     onUnlockSuccess: (isDecoy: Boolean, masterKey: ByteArray) -> Unit,
     onSubmitSecret: suspend (String) -> Pair<Boolean, ByteArray>?,
-    expectedPinLength: Int = 0,
+    @Suppress("UNUSED_PARAMETER") expectedPinLength: Int = 0,
 ) {
     val colors = Aero.colors
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
+    val prefs = remember(context) { context.getSharedPreferences(LOCKOUT_PREFS, Context.MODE_PRIVATE) }
 
     var enteredPin by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
     var showRecoveryDialog by remember { mutableStateOf(false) }
     var recoveryInput by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
-    var failedAttempts by remember { mutableIntStateOf(0) }
-    var lockoutUntilMs by remember { mutableLongStateOf(0L) }
+    var failedAttempts by remember { mutableIntStateOf(prefs.getInt(KEY_FAILED, 0)) }
+    var lockoutUntilMs by remember { mutableLongStateOf(prefs.getLong(KEY_LOCK_UNTIL, 0L)) }
     val hasBioEnrolled = remember { BiometricStrongHelper.hasWrappedBiometricKey(context) }
 
     DisposableEffect(Unit) {
@@ -97,16 +112,17 @@ fun VaultGateScreen(
                 checking = false
                 if (res != null) {
                     failedAttempts = 0
+                    lockoutUntilMs = 0L
+                    prefs.edit().putInt(KEY_FAILED, 0).putLong(KEY_LOCK_UNTIL, 0L).apply()
                     enteredPin = ""
                     onUnlockSuccess(res.first, res.second)
                 } else {
                     failedAttempts += 1
-                    if (failedAttempts >= 5) {
-                        lockoutUntilMs = System.currentTimeMillis() + 15_000L
-                        errorText = "Incorrect PIN. Locked for 15s."
-                    } else {
-                        errorText = "Incorrect PIN"
-                    }
+                    val delay = backoffMs(failedAttempts)
+                    val until = if (delay > 0L) System.currentTimeMillis() + delay else 0L
+                    lockoutUntilMs = until
+                    prefs.edit().putInt(KEY_FAILED, failedAttempts).putLong(KEY_LOCK_UNTIL, until).apply()
+                    errorText = if (delay > 0L) "Incorrect PIN. Locked for ${delay / 1000L}s." else "Incorrect PIN"
                     enteredPin = ""
                 }
             }
@@ -132,7 +148,7 @@ fun VaultGateScreen(
         Spacer(Modifier.height(14.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            repeat(maxOf(4, enteredPin.length)) { idx ->
+            repeat(maxOf(6, enteredPin.length)) { idx ->
                 Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(if (idx < enteredPin.length) colors.accent else colors.borderHairline))
             }
         }
@@ -140,11 +156,6 @@ fun VaultGateScreen(
         errorText?.let {
             Spacer(Modifier.height(12.dp))
             Text(it, style = MaterialTheme.typography.labelMedium, color = colors.danger)
-        }
-
-        if (!hasBioEnrolled && BiometricStrongHelper.canAuthenticateStrong(context)) {
-            Spacer(Modifier.height(8.dp))
-            Text("Enable Fingerprint after PIN unlock", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
         }
 
         TextButton(onClick = { showRecoveryDialog = true }) {
@@ -159,12 +170,7 @@ fun VaultGateScreen(
                     row.forEach { digit ->
                         PinKeyButton(digit) {
                             errorText = null
-                            if (!checking && enteredPin.length < 12) {
-                                enteredPin += digit
-                                if (expectedPinLength >= 4 && enteredPin.length == expectedPinLength) {
-                                    trySecret(enteredPin)
-                                }
-                            }
+                            if (!checking && enteredPin.length < 12) enteredPin += digit
                         }
                     }
                 }
@@ -201,12 +207,7 @@ fun VaultGateScreen(
                 }
                 PinKeyButton("0") {
                     errorText = null
-                    if (!checking && enteredPin.length < 12) {
-                        enteredPin += "0"
-                        if (expectedPinLength >= 4 && enteredPin.length == expectedPinLength) {
-                            trySecret(enteredPin)
-                        }
-                    }
+                    if (!checking && enteredPin.length < 12) enteredPin += "0"
                 }
                 Box(
                     modifier = Modifier
@@ -243,7 +244,7 @@ fun VaultGateScreen(
                 OutlinedTextField(
                     value = recoveryInput,
                     onValueChange = { recoveryInput = it },
-                    label = { Text("Paste 52-char recovery key") },
+                    label = { Text("Paste formatted recovery key") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -252,9 +253,20 @@ fun VaultGateScreen(
                 TextButton(onClick = {
                     val trimmed = recoveryInput.trim()
                     showRecoveryDialog = false
-                    scope.launch {
-                        val res = onSubmitSecret(trimmed)
-                        if (res != null) onUnlockSuccess(res.first, res.second) else errorText = "Invalid recovery key"
+                    recoveryInput = ""
+                    if (trimmed.length < 20 || trimmed.all { it.isDigit() }) {
+                        errorText = "Enter a valid formatted recovery key (not a PIN)"
+                    } else {
+                        scope.launch {
+                            val res = onSubmitSecret(trimmed)
+                            if (res != null) {
+                                failedAttempts = 0; lockoutUntilMs = 0L
+                                prefs.edit().putInt(KEY_FAILED, 0).putLong(KEY_LOCK_UNTIL, 0L).apply()
+                                onUnlockSuccess(res.first, res.second)
+                            } else {
+                                errorText = "Invalid recovery key"
+                            }
+                        }
                     }
                 }) { Text("Unlock") }
             },

@@ -35,8 +35,8 @@ pub enum UnlockedSlotKind {
 
 /// Derives a 32-byte wrapping key from secret bytes (PIN or Recovery Key) using Argon2id.
 pub fn derive_key_argon2id(secret: &[u8], salt: &[u8; SALT_LEN]) -> [u8; KEY_LEN] {
-    // Mobile-safe parameters; tests use identical KDF path.
-    let params = Params::new(16 * 1024, 2, 1, Some(KEY_LEN)).expect("valid argon2 params");
+    // Tuned mobile Argon2id parameters: 32 MiB memory, 3 iterations, 1 lane.
+    let params = Params::new(32 * 1024, 3, 1, Some(KEY_LEN)).expect("valid argon2 params");
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut out = [0u8; KEY_LEN];
     argon2
