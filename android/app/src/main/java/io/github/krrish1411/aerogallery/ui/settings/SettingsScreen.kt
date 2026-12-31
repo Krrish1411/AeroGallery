@@ -1,7 +1,6 @@
 package io.github.krrish1411.aerogallery.ui.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -87,7 +86,7 @@ fun SettingsScreen(
             color = colors.textPrimary,
         )
 
-        SectionCard("1. Appearance & Motion") {
+        SectionCard("Appearance & Motion") {
             Text("Theme", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
             Spacer(Modifier.height(8.dp))
             val modes = ThemeMode.entries
@@ -109,14 +108,9 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                            .background(if (selected) colors.bgSurfaceAlt else colors.bgSurface)
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) swatch else colors.borderHairline,
-                                shape = RoundedCornerShape(AeroTokens.RadiusPill),
-                            )
+                            .background(if (selected) swatch.copy(alpha = 0.16f) else colors.surfaceHigh)
                             .clickable { onAccentChange(preset) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(swatch))
@@ -130,7 +124,7 @@ fun SettingsScreen(
             ToggleRow("Show JXL Badge", "Minimal indicator on .jxl thumbnails", settings.showJxlBadge, onShowJxlBadgeChange)
         }
 
-        SectionCard("2. Storage, Cache & Recycle Bin") {
+        SectionCard("Storage & Cache") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -171,20 +165,20 @@ fun SettingsScreen(
             )
         }
 
-        SectionCard("3. JPEG XL & Sharing Privacy") {
+        SectionCard("Sharing Privacy") {
             ToggleRow("Share JXL as JPG", "Convert .jxl to compatible JPG by default", settings.shareJxlAsJpgDefault, onShareJxlAsJpgChange)
             ToggleRow("Strip EXIF & GPS", "Sanitize location and camera metadata on share", settings.stripExifOnShareDefault, onStripExifChange)
             ToggleRow("Show .nomedia Folders", "Include hidden folders inside Albums", settings.showNoMediaFolders, onShowNoMediaChange)
         }
 
-        SectionCard("4. Privacy & Encrypted Vault") {
+        SectionCard("Privacy & Vault") {
             VaultSettingsSection(
                 isVaultConfigured = isVaultConfigured,
                 onOpenVault = onOpenVault,
             )
         }
 
-        SectionCard("5. Video Player & Optional Add-ons") {
+        SectionCard("Player & Add-ons") {
             VideoAndPeopleSettingsSection(
                 peopleInstalled = peopleInstalled,
                 peopleSizeBytes = peopleSizeBytes,
@@ -194,7 +188,7 @@ fun SettingsScreen(
             )
         }
 
-        SectionCard("6. Updates, Notices & About") {
+        SectionCard("About") {
             Text(
                 text = "Aero Gallery v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                 style = MaterialTheme.typography.titleMedium.tnum(),
@@ -234,8 +228,7 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(AeroTokens.RadiusCard))
-            .background(colors.bgSurface)
-            .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
+            .background(colors.bgSurfaceAlt)
             .padding(16.dp),
     ) {
         Text(

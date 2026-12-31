@@ -162,11 +162,11 @@ fun LinkViewerScreen(
                                 is RingStreamCache.LinkProbeResult.Accessible -> {
                                     activeUrl = result.resolvedUrl
                                     activeContentType = result.contentType
-                                    onNotify("Link verified — streaming in zero-trace mode")
+                                    onNotify("Link verified. Streaming in zero-trace mode.")
                                 }
 
                                 RingStreamCache.LinkProbeResult.PrivateDriveOrDenied -> {
-                                    fallbackMessage = "Private or permission-locked Drive link — open in browser or download locally first."
+                                    fallbackMessage = "Private or permission-locked Drive link: open in browser or download locally first."
                                 }
 
                                 is RingStreamCache.LinkProbeResult.Error -> {

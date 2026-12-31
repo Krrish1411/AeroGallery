@@ -112,7 +112,7 @@ fun HoldToConfirmButton(
 
         val contentColor = when {
             !enabled -> colors.textSecondary
-            progress.value > 0.52f -> if (colors.isDark) Color(0xFF1C0606) else Color.White
+            progress.value > 0.52f -> if (colors.isDark) colors.bgCanvas else Color.White
             else -> colors.danger
         }
 

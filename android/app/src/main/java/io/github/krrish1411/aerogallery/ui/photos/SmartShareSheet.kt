@@ -233,7 +233,7 @@ private suspend fun launchShareIntent(
 
     withContext(Dispatchers.Main) {
         if (uris.isEmpty()) {
-            onShareError("Could not strip metadata safely — share cancelled to protect privacy.")
+            onShareError("Could not strip metadata safely: share cancelled to protect privacy.")
             return@withContext
         }
         if (failedSanitizeCount > 0) {

@@ -3,7 +3,6 @@ package io.github.krrish1411.aerogallery.ui.vault
 import android.app.Activity
 import android.view.WindowManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,7 +89,7 @@ fun VaultGateScreen(
         val now = System.currentTimeMillis()
         if (now < lockoutUntilMs) {
             val sec = ((lockoutUntilMs - now) / 1000L).coerceAtLeast(1L)
-            errorText = "Too many attempts — wait ${sec}s"
+            errorText = "Too many attempts. Wait ${sec}s."
         } else if (!checking && secret.length >= 4) {
             checking = true
             scope.launch {
@@ -104,7 +103,7 @@ fun VaultGateScreen(
                     failedAttempts += 1
                     if (failedAttempts >= 5) {
                         lockoutUntilMs = System.currentTimeMillis() + 15_000L
-                        errorText = "Incorrect PIN — locked for 15s"
+                        errorText = "Incorrect PIN. Locked for 15s."
                     } else {
                         errorText = "Incorrect PIN"
                     }
@@ -177,7 +176,7 @@ fun VaultGateScreen(
                             val fa = activity as? FragmentActivity ?: return@IconButton
                             val decryptCipher = BiometricStrongHelper.getDecryptCipher(context)
                             if (decryptCipher == null) {
-                                errorText = "Biometric key invalidated — unlock with PIN"
+                                errorText = "Biometric key invalidated. Unlock with PIN."
                                 return@IconButton
                             }
                             BiometricStrongHelper.authenticate(
@@ -185,7 +184,7 @@ fun VaultGateScreen(
                                 cipher = decryptCipher,
                                 onSuccess = { unlockedCipher ->
                                     val key = BiometricStrongHelper.unwrapBiometricKey(context, unlockedCipher)
-                                    if (key != null) onUnlockSuccess(false, key) else errorText = "Biometric unwrap failed — use PIN"
+                                    if (key != null) onUnlockSuccess(false, key) else errorText = "Biometric unwrap failed. Use PIN."
                                 },
                                 onUseVaultPin = {},
                                 onError = { msg -> errorText = msg },
@@ -268,8 +267,11 @@ fun VaultGateScreen(
 private fun PinKeyButton(label: String, onClick: () -> Unit) {
     val colors = Aero.colors
     Box(
-        modifier = Modifier.size(68.dp).clip(CircleShape).background(colors.bgSurface)
-            .border(1.dp, colors.borderHairline, CircleShape).clickable { onClick() },
+        modifier = Modifier
+            .size(72.dp)
+            .clip(CircleShape)
+            .background(colors.bgSurfaceAlt)
+            .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Text(label, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium).tnum(), color = colors.textPrimary)

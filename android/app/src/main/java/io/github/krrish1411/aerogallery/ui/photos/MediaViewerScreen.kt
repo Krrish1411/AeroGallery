@@ -217,7 +217,7 @@ fun MediaViewerScreen(
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 20.dp),
         ) {
             Row(
-                modifier = Modifier.clip(RoundedCornerShape(AeroTokens.RadiusPill)).background(Color(0xE6141418)).padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.clip(RoundedCornerShape(AeroTokens.RadiusPill)).background(AeroTokens.ViewerFab).padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -227,9 +227,9 @@ fun MediaViewerScreen(
                 ViewerPillButton(
                     icon = if (currentItem.isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
                     description = "Favorite",
-                    tint = if (currentItem.isFavorite) Color(0xFFF87171) else Color.White,
+                    tint = if (currentItem.isFavorite) AeroTokens.ViewerDanger else Color.White,
                 ) { onToggleFavorite(currentItem) }
-                ViewerPillButton(icon = Icons.Outlined.DeleteOutline, description = "Delete", tint = Color(0xFFF87171)) { onDelete(currentItem) }
+                ViewerPillButton(icon = Icons.Outlined.DeleteOutline, description = "Delete", tint = AeroTokens.ViewerDanger) { onDelete(currentItem) }
             }
         }
     }

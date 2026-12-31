@@ -59,9 +59,9 @@ fun SvgHistogramChart(
                 color = colors.textPrimary,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChannelLegendDot("R", Color(0xFFEF4444))
-                ChannelLegendDot("G", Color(0xFF10B981))
-                ChannelLegendDot("B", Color(0xFF3B82F6))
+                ChannelLegendDot("R", AeroTokens.HistogramRed)
+                ChannelLegendDot("G", AeroTokens.HistogramGreen)
+                ChannelLegendDot("B", AeroTokens.HistogramBlue)
                 ChannelLegendDot("L", colors.textSecondary)
             }
         }
@@ -125,9 +125,9 @@ fun SvgHistogramChart(
                     }
 
                     drawChannel(histogram.luminance, colors.textSecondary.copy(alpha = 0.7f), 0.14f)
-                    drawChannel(histogram.red, Color(0xFFEF4444), 0.12f)
-                    drawChannel(histogram.green, Color(0xFF10B981), 0.12f)
-                    drawChannel(histogram.blue, Color(0xFF3B82F6), 0.12f)
+                    drawChannel(histogram.red, AeroTokens.HistogramRed, 0.12f)
+                    drawChannel(histogram.green, AeroTokens.HistogramGreen, 0.12f)
+                    drawChannel(histogram.blue, AeroTokens.HistogramBlue, 0.12f)
                 }
             }
         }

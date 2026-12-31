@@ -118,7 +118,7 @@ fun BatchJxlScopeControls(
 
             OptimizeScope.ALBUMS -> if (virtualAlbums.isEmpty()) {
                 Text(
-                    text = "No virtual albums yet — create one in Albums tab",
+                    text = "No virtual albums yet. Create one in the Albums tab.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary,
                 )

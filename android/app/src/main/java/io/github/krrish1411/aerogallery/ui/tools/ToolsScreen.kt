@@ -1,9 +1,9 @@
 package io.github.krrish1411.aerogallery.ui.tools
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -63,6 +64,10 @@ private val toolTiles = listOf(
     ToolTile("date", "EXIF Date Fix", "Repair timestamps", Icons.Outlined.EditCalendar),
 )
 
+/**
+ * Borderless Material 3 tonal utility grid.
+ * Shows live L2 WebP thumbnail cache meter at top + clean 20dp tonal tool tiles.
+ */
 @Composable
 fun ToolsScreen(
     cacheUsageBytes: Long,
@@ -102,8 +107,7 @@ fun ToolsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(AeroTokens.RadiusCard))
-                    .background(colors.bgSurface)
-                    .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
+                    .background(colors.bgSurfaceAlt)
                     .padding(16.dp),
             ) {
                 Row(
@@ -113,13 +117,13 @@ fun ToolsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Storage & Cache Health",
+                            text = "Local Thumbnail Cache",
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.textPrimary,
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "${formatBytes(cacheUsageBytes)} / $cacheCapMb MB hard cap",
+                            text = "${formatBytes(cacheUsageBytes)} / $cacheCapMb MB",
                             style = MaterialTheme.typography.bodyMedium.tnum(),
                             color = colors.textSecondary,
                         )
@@ -128,11 +132,12 @@ fun ToolsScreen(
                         onClick = onPurgeCache,
                         shape = RoundedCornerShape(AeroTokens.RadiusPill),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent,
+                            containerColor = colors.accent.copy(alpha = 0.14f),
+                            contentColor = colors.accent,
                         ),
+                        elevation = null,
                     ) {
-                        Text("Purge")
+                        Text("Clear")
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -143,7 +148,7 @@ fun ToolsScreen(
                         .height(6.dp)
                         .clip(RoundedCornerShape(AeroTokens.RadiusPill)),
                     color = if (usageRatio > 0.85f) colors.warning else colors.accent,
-                    trackColor = colors.bgSurfaceAlt,
+                    trackColor = colors.surfaceHigh,
                 )
             }
         }
@@ -153,8 +158,7 @@ fun ToolsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(AeroTokens.RadiusCard))
-                    .background(colors.bgSurface)
-                    .border(1.dp, colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusCard))
+                    .background(colors.bgSurfaceAlt)
                     .clickable {
                         when (tile.id) {
                             "bin" -> onOpenRecycleBin()
@@ -163,15 +167,23 @@ fun ToolsScreen(
                             else -> onOpenTool(tile.id)
                         }
                     }
-                    .padding(14.dp),
+                    .padding(16.dp),
             ) {
-                Icon(
-                    imageVector = tile.icon,
-                    contentDescription = null,
-                    tint = colors.accent,
-                    modifier = Modifier.size(24.dp),
-                )
-                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = tile.icon,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = tile.title,
                     style = MaterialTheme.typography.titleMedium,
@@ -181,7 +193,7 @@ fun ToolsScreen(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = tile.subtitle,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary,
                     maxLines = 1,
                 )

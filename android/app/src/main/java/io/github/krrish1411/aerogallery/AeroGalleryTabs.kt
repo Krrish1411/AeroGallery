@@ -184,7 +184,7 @@ fun AeroGalleryTabsScaffold(
                     onAccentChange = { scope.launch { app.preferences.setAccentPreset(it) } },
                     onReducedMotionChange = { scope.launch { app.preferences.setReducedMotion(it) } },
                     onShowJxlBadgeChange = { scope.launch { app.preferences.setShowJxlBadge(it) } },
-                    onCacheCapChange = { cap -> scope.launch { app.preferences.setCacheCapMb(cap); app.cacheManager.enforceCap() } },
+                    onCacheCapChange = { cap -> scope.launch { app.preferences.setCacheCapMb(cap); app.cacheManager.syncFastCacheCapMb(cap); app.cacheManager.enforceCap() } },
                     onPurgeCache = { scope.launch { app.cacheManager.purgeAllCache(); snackbarHostState.showSnackbar("Cache purged") } },
                     onShareJxlAsJpgChange = { scope.launch { app.preferences.setShareJxlAsJpg(it) } },
                     onStripExifChange = { scope.launch { app.preferences.setStripExifOnShare(it) } },

@@ -146,7 +146,7 @@ fun VaultViewerOverlay(
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp)
                 .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-                .background(Color(0xE6141418))
+                .background(AeroTokens.ViewerFab)
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -158,7 +158,7 @@ fun VaultViewerOverlay(
                 Icon(Icons.Outlined.Info, contentDescription = "Info", tint = Color.White)
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = Color(0xFFF87171))
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = AeroTokens.ViewerDanger)
             }
         }
     }
