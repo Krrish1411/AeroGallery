@@ -177,7 +177,7 @@ fun DuplicatesScreen(
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(groups) { group ->
+                items(groups, key = { it.first().id }) { group ->
                     val extras = group.drop(1)
                     Column(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AeroTokens.RadiusCard))

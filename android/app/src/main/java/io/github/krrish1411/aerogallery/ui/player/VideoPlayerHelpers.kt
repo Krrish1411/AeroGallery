@@ -10,6 +10,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
+internal val VIDEO_SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+internal fun subtitleMimeFromUri(context: Context, uri: Uri): String {
+    val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase()
+    if (mime.contains("vtt")) return MimeTypes.TEXT_VTT
+    if (mime.contains("ass") || mime.contains("ssa")) return MimeTypes.TEXT_SSA
+    if (mime.contains("srt") || mime.contains("subrip")) return MimeTypes.APPLICATION_SUBRIP
+    return subtitleMimeFromUri(uri)
+}
+
 internal fun subtitleMimeFromUri(uri: Uri): String {
     val path = uri.lastPathSegment.orEmpty().lowercase()
     return when {

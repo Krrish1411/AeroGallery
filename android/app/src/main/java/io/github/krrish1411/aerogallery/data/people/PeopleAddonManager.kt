@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -26,6 +28,7 @@ class PeopleAddonManager(private val context: Context) {
 
     private val addonDir = File(context.filesDir, "addons/people_pack")
     private val modelFile = File(addonDir, "aero-people-pack-v1.bin")
+    private val downloadMutex = Mutex()
 
     private val _installed = MutableStateFlow(modelFile.exists() && modelFile.length() > 0L)
     val installed: StateFlow<Boolean> = _installed.asStateFlow()
@@ -39,42 +42,54 @@ class PeopleAddonManager(private val context: Context) {
         downloadUrl: String,
         expectedSha256: String,
     ): Result<File> = withContext(Dispatchers.IO) {
-        val tempFile = File(addonDir, "pack_download.tmp")
-        runCatching {
-            val parsed = URL(downloadUrl)
-            check(parsed.protocol.equals("https", ignoreCase = true)) { "Only HTTPS add-on URLs are allowed" }
-            addonDir.mkdirs()
-            val conn = (parsed.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 30000
-                setRequestProperty("User-Agent", "AeroGallery")
-            }
-            if (conn.responseCode !in 200..299) {
-                conn.disconnect()
-                error("Download failed: HTTP ${conn.responseCode}")
-            }
-            conn.inputStream.use { input ->
-                tempFile.outputStream().use { output -> input.copyTo(output) }
-            }
-            conn.disconnect()
+        downloadMutex.withLock {
+            val tempFile = File(addonDir, "pack_download.tmp")
+            runCatching {
+                val parsed = URL(downloadUrl)
+                check(parsed.protocol.equals("https", ignoreCase = true)) { "Only HTTPS add-on URLs are allowed" }
+                addonDir.mkdirs()
+                val conn = (parsed.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 30000
+                    setRequestProperty("User-Agent", "AeroGallery")
+                }
+                try {
+                    if (conn.responseCode !in 200..299) {
+                        error("Download failed: HTTP ${conn.responseCode}")
+                    }
+                    val maxBytes = 20L * 1024L * 1024L
+                    var written = 0L
+                    val buf = ByteArray(16 * 1024)
+                    conn.inputStream.use { input ->
+                        tempFile.outputStream().use { output ->
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                written += n
+                                check(written <= maxBytes) { "Add-on pack exceeds 20 MB limit" }
+                                output.write(buf, 0, n)
+                            }
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
 
-            // Fail-closed SHA-256 verification: reject placeholder, missing, or malformed hashes.
-            if (!expectedSha256.matches(Regex("^[0-9a-fA-F]{64}$"))) {
-                tempFile.delete()
-                error("Missing or invalid add-on SHA-256 hash")
-            }
-            val actualHash = AeroRustBridge.computeSha256(tempFile)
-            if (!actualHash.equals(expectedSha256, ignoreCase = true)) {
-                tempFile.delete()
-                error("SHA-256 verification failed")
-            }
+                // Fail-closed SHA-256 verification: reject placeholder, missing, or malformed hashes.
+                if (!expectedSha256.matches(Regex("^[0-9a-fA-F]{64}$"))) {
+                    error("Missing or invalid add-on SHA-256 hash")
+                }
+                val actualHash = AeroRustBridge.computeSha256(tempFile)
+                if (!actualHash.equals(expectedSha256, ignoreCase = true)) {
+                    error("SHA-256 verification failed")
+                }
 
-            if (modelFile.exists()) modelFile.delete()
-            check(tempFile.renameTo(modelFile)) { "Failed to activate add-on pack" }
-            _installed.value = true
-            _sizeBytes.value = modelFile.length()
-            modelFile
-        }.onFailure { tempFile.delete() }
+                check(tempFile.renameTo(modelFile)) { "Failed to activate add-on pack" }
+                _installed.value = true
+                _sizeBytes.value = modelFile.length()
+                modelFile
+            }.onFailure { tempFile.delete() }
+        }
     }
 
     suspend fun uninstallAndClear(): Long = withContext(Dispatchers.IO) {
