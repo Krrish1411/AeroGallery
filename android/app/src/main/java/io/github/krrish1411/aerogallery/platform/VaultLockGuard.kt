@@ -20,6 +20,14 @@ object VaultLockGuard {
     @Volatile
     private var pausedAtMs: Long = 0L
 
+    private val activeIoLeases = java.util.concurrent.atomic.AtomicInteger(0)
+
+    fun beginIoLease() { activeIoLeases.incrementAndGet() }
+
+    fun endIoLease() { activeIoLeases.updateAndGet { (it - 1).coerceAtLeast(0) } }
+
+    fun hasActiveIoLease(): Boolean = activeIoLeases.get() > 0
+
     fun markFilePickerOpened() {
         filePickerOpen = true
         pickerOpenedAtMs = SystemClock.elapsedRealtime()
@@ -43,7 +51,7 @@ object VaultLockGuard {
     }
 
     fun shouldAutoLockOnResume(graceMs: Long): Boolean {
-        if (isFilePickerOpen()) return false
+        if (isFilePickerOpen() || hasActiveIoLease()) return false
         if (filePickerOpen) {
             // Picker grace expired
             markFilePickerClosed()

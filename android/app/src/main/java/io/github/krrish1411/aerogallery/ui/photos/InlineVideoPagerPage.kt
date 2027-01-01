@@ -142,6 +142,14 @@ fun InlineVideoPagerPage(
                 }
             }
 
+            LaunchedEffect(muted, player) {
+                player.volume = if (muted) 0f else 1f
+            }
+
+            LaunchedEffect(paused, player) {
+                player.playWhenReady = !paused
+            }
+
             LaunchedEffect(player, isCurrentPage) {
                 while (isCurrentPage) {
                     positionMs = player.currentPosition.coerceAtLeast(0L)
@@ -256,8 +264,6 @@ fun InlineVideoPagerPage(
                         } else {
                             AspectRatioFrameLayout.RESIZE_MODE_FIT
                         }
-                        player.volume = if (muted) 0f else 1f
-                        player.playWhenReady = !paused
                     },
                     modifier = Modifier.fillMaxSize(),
                 )

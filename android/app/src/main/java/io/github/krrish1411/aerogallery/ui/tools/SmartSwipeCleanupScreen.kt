@@ -1,5 +1,6 @@
 package io.github.krrish1411.aerogallery.ui.tools
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -124,6 +125,7 @@ fun SmartSwipeCleanupScreen(
     val handleBack: () -> Unit = {
         if (queuedTrashIds.isNotEmpty()) showBackDialog = true else onBack()
     }
+    BackHandler(enabled = queuedTrashIds.isNotEmpty()) { handleBack() }
 
     // Preload next 4 cards into RAM cache for instant 0ms swaps
     LaunchedEffect(currentIndex) {

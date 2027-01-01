@@ -108,7 +108,6 @@ pub fn strip_jpeg_metadata(bytes: Vec<u8>) -> Result<Vec<u8>, ExifError> {
         if bytes[pos] != 0xFF {
             if orientation_pending {
                 out.extend_from_slice(&build_minimal_orientation_app1(orientation));
-                orientation_pending = false;
             }
             out.extend_from_slice(&bytes[pos..]);
             break;
@@ -125,7 +124,6 @@ pub fn strip_jpeg_metadata(bytes: Vec<u8>) -> Result<Vec<u8>, ExifError> {
         if marker == 0xDA {
             if orientation_pending {
                 out.extend_from_slice(&build_minimal_orientation_app1(orientation));
-                orientation_pending = false;
             }
             let scan_end = find_jpeg_eoi(&bytes, pos + 1).unwrap_or(bytes.len());
             out.extend_from_slice(&bytes[seg_start..scan_end]);
