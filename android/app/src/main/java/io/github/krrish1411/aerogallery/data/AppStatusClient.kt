@@ -47,12 +47,12 @@ object AppStatusClient {
                 readTimeout = 5000
                 setRequestProperty("User-Agent", "AeroGallery")
             }
-            if (conn.responseCode !in 200..299) {
+            val raw = try {
+                if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } finally {
                 conn.disconnect()
-                error("HTTP ${conn.responseCode}")
             }
-            val raw = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
             parse(raw)
         }
     }
@@ -62,7 +62,10 @@ object AppStatusClient {
         val logArr = o.optJSONArray("changelog")
         val log = buildList {
             if (logArr != null) {
-                for (i in 0 until logArr.length()) add(logArr.getString(i))
+                for (i in 0 until logArr.length()) {
+                    val line = logArr.optString(i).trim()
+                    if (line.isNotEmpty()) add(line)
+                }
             }
         }
         val n = o.optJSONObject("notice")
@@ -91,7 +94,7 @@ object AppStatusClient {
         }
         return AppStatusPayload(
             latestVersionName = o.optString("latestVersionName", "1.0.0"),
-            latestVersionCode = o.optInt("latestVersionCode", 10100),
+            latestVersionCode = o.optInt("latestVersionCode", 0),
             downloadUrl = o.optString("downloadUrl"),
             changelog = log,
             notice = notice,

@@ -77,7 +77,7 @@ enum class AccentPreset(
     SUNSET_AMBER(
         id = "sunset_amber",
         label = "Sunset Amber",
-        lightAccent = Color(0xFFC2410C),
+        lightAccent = Color(0xFFB43403),
         lightOnAccent = Color(0xFFFFFFFF),
         darkAccent = Color(0xFFFF8C42),
         darkOnAccent = Color(0xFF1A0900),
@@ -85,7 +85,7 @@ enum class AccentPreset(
     STEEL_BLUE(
         id = "steel_blue",
         label = "Aero Steel Blue",
-        lightAccent = Color(0xFF2563EB),
+        lightAccent = Color(0xFF1D4ED8),
         lightOnAccent = Color(0xFFFFFFFF),
         darkAccent = Color(0xFF60A5FA),
         darkOnAccent = Color(0xFF090D16),
@@ -101,7 +101,7 @@ enum class AccentPreset(
     WARM_AMBER(
         id = "warm_amber",
         label = "Warm Amber",
-        lightAccent = Color(0xFFB45309),
+        lightAccent = Color(0xFF92400E),
         lightOnAccent = Color(0xFFFFFFFF),
         darkAccent = Color(0xFFFBBF24),
         darkOnAccent = Color(0xFF1C1304),
@@ -109,7 +109,7 @@ enum class AccentPreset(
     TERRACOTTA(
         id = "terracotta",
         label = "Terracotta",
-        lightAccent = Color(0xFFC2410C),
+        lightAccent = Color(0xFF9A3412),
         lightOnAccent = Color(0xFFFFFFFF),
         darkAccent = Color(0xFFFB923C),
         darkOnAccent = Color(0xFF1E0B04),

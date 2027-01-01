@@ -36,6 +36,11 @@
    - Tap **Check for Updates** / **Dev Notice**
    - Tap **Look up place name (uses internet)** inside **Media Info**
 
-## 5. Planned for v1.1+
+## 5. Optional Storage Permission Disclosure
+
+- `MANAGE_EXTERNAL_STORAGE` is declared solely as an **optional** local-only fallback for the in-app Recycle Bin copy/restore flow on Android 11+.
+- Aero Gallery works normally under standard Scoped Storage (`READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `MediaStore.createTrashRequest`) without granting All Files Access.
+
+## 6. Planned for v1.1+
 
 - SQLCipher-encrypted Vault metadata database (currently uses atomic AEAD-encrypted manifest files).
