@@ -129,8 +129,10 @@ private fun AeroGalleryRoot(
     val autoLockSignal by vaultAutoLockTick.collectAsState()
     val resumeRefreshSignal by mediaRefreshTick.collectAsState()
 
+    var refreshJob by remember { mutableStateOf<Job?>(null) }
     val refreshMedia: () -> Unit = {
-        scope.launch {
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
             val loaded = app.mediaRepository.loadAllMediaIncremental(
                 showNoMedia = settings.showNoMediaFolders,
                 onFirstBatch = { firstBatch ->

@@ -54,6 +54,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import io.github.krrish1411.aerogallery.data.MediaItem
+import io.github.krrish1411.aerogallery.ui.player.friendlyPlaybackError
 import io.github.krrish1411.aerogallery.ui.components.rememberLocalThumbRequest
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import kotlinx.coroutines.delay
@@ -130,7 +131,7 @@ fun InlineVideoPagerPage(
                         if (playing) playbackError = null
                     }
                     override fun onPlayerError(error: PlaybackException) {
-                        playbackError = error.localizedMessage ?: "Playback failed"
+                        playbackError = friendlyPlaybackError(error.errorCode)
                         isPlaying = false
                     }
                 }

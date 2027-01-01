@@ -135,7 +135,11 @@ fun AeroGalleryTabsScaffold(
                     onOpenMedia = onOpenMedia, onOpenMediaList = onOpenMediaList, onPermissionGranted = refreshMedia,
                     onShareSelected = onShareSelected,
                     onFavoriteSelected = { selected ->
-                        scope.launch { selected.forEach { app.mediaRepository.toggleFavorite(it.id, it.isFavorite) }; refreshMedia() }
+                        scope.launch {
+                            val targetFav = selected.any { !it.isFavorite }
+                            selected.forEach { if (it.isFavorite != targetFav) app.mediaRepository.toggleFavorite(it.id, it.isFavorite) }
+                            refreshMedia()
+                        }
                     },
                     onDeleteSelected = onDeleteSelectedWithTrash,
                     onAddSelectedToAlbum = { pendingAlbumAddItems = it },

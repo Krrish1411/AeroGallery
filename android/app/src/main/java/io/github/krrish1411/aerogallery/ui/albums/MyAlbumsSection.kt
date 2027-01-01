@@ -78,7 +78,7 @@ internal fun MyAlbumsSection(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Outlined.Collections, contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.size(12.dp))
-                    Text(album.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                    Text(album.name, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 Box {
                     IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(44.dp)) {

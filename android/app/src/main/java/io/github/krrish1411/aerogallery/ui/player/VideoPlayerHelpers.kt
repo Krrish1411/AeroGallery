@@ -19,15 +19,24 @@ internal fun subtitleMimeFromUri(uri: Uri): String {
     }
 }
 
+internal fun friendlyPlaybackError(errorCode: Int): String = when (errorCode) {
+    in 2000..2099 -> "Network or connection error while loading video"
+    in 3000..3099 -> "Video format or file appears corrupted"
+    in 4000..4099 -> "Video codec not supported on this device"
+    else -> "Unable to play this video"
+}
+
 internal suspend fun grabFrameToGallery(
     context: Context,
+    videoUri: Uri,
     videoPath: String,
     positionUs: Long,
 ): File? = withContext(Dispatchers.IO) {
     runCatching {
         val retriever = MediaMetadataRetriever()
         val bmp = try {
-            retriever.setDataSource(videoPath)
+            runCatching { retriever.setDataSource(context, videoUri) }
+                .onFailure { retriever.setDataSource(videoPath) }
             retriever.getFrameAtTime(positionUs, MediaMetadataRetriever.OPTION_CLOSEST)
         } finally {
             runCatching { retriever.release() }

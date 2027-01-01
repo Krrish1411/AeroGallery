@@ -284,6 +284,9 @@ fun PhotosScreen(
             )
         }
 
+        val visibleSelected = remember(selectedIds, snapshot.filteredMedia) {
+            snapshot.filteredMedia.filter { it.id in selectedIds }
+        }
         PhotosTopBar(
             visible = topBarVisible,
             activeFolderName = activeFolderName,
@@ -291,7 +294,7 @@ fun PhotosScreen(
             activeFilter = activeFilter,
             sortOrder = sortOrder,
             inSelection = inSelection,
-            selectedCount = selectedIds.size,
+            selectedCount = visibleSelected.size,
             searchOpen = searchOpen,
             searchQuery = searchQuery,
             hasActiveFilter = activeFilter != MediaFilter.ALL,
@@ -309,13 +312,12 @@ fun PhotosScreen(
         )
 
         if (inSelection) {
-            val selectedItems = snapshot.filteredMedia.filter { selectedIds.contains(it.id) }
             PhotosSelectionBar(
-                onShare = { onShareSelected(selectedItems) },
-                onFavorite = { onFavoriteSelected(selectedItems); selectedIds = emptySet() },
-                onDelete = { onDeleteSelected(selectedItems); selectedIds = emptySet() },
-                onAddToAlbum = { onAddSelectedToAlbum(selectedItems); selectedIds = emptySet() },
-                onMoveToVault = { onMoveSelectedToVault(selectedItems); selectedIds = emptySet() },
+                onShare = { onShareSelected(visibleSelected) },
+                onFavorite = { onFavoriteSelected(visibleSelected); selectedIds = emptySet() },
+                onDelete = { onDeleteSelected(visibleSelected); selectedIds = emptySet() },
+                onAddToAlbum = { onAddSelectedToAlbum(visibleSelected); selectedIds = emptySet() },
+                onMoveToVault = { onMoveSelectedToVault(visibleSelected); selectedIds = emptySet() },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomContentPadding + navBottom),
             )
         }

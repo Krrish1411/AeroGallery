@@ -151,6 +151,7 @@ fun PhotosTopBar(
                             color = colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         if (itemCount > 0) {
                             Spacer(Modifier.width(8.dp))
@@ -274,14 +275,14 @@ fun PhotosTopBar(
                             style = MaterialTheme.typography.labelSmall.tnum(),
                             color = colors.textSecondary,
                         )
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Dismiss sync indicator",
-                            tint = colors.textSecondary,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clickable { onDismissSync() },
-                        )
+                        IconButton(onClick = onDismissSync, modifier = Modifier.size(44.dp)) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Dismiss sync indicator",
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
                     LinearProgressIndicator(

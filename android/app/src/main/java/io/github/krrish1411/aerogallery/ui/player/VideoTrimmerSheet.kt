@@ -3,6 +3,8 @@ package io.github.krrish1411.aerogallery.ui.player
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,22 +15,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,9 +80,11 @@ fun VideoTrimmerSheet(
     val context = LocalContext.current
     val maxMs = item.durationMs.coerceAtLeast(1000L).toFloat()
 
-    var range by remember { mutableStateOf(0f..maxMs) }
-    var fastKeyframeMode by remember { mutableStateOf(false) }
-    var muteAudio by remember { mutableStateOf(false) }
+    var startFrac by rememberSaveable(item.id) { mutableFloatStateOf(0f) }
+    var endFrac by rememberSaveable(item.id) { mutableFloatStateOf(1f) }
+    val range = (startFrac * maxMs)..(endFrac * maxMs)
+    var fastKeyframeMode by rememberSaveable(item.id) { mutableStateOf(false) }
+    var muteAudio by rememberSaveable(item.id) { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var trimProgress by remember { mutableIntStateOf(0) }
     var activeTransformer by remember { mutableStateOf<Transformer?>(null) }
@@ -98,7 +107,7 @@ fun VideoTrimmerSheet(
         shape = RoundedCornerShape(topStart = AeroTokens.RadiusSheetTop, topEnd = AeroTokens.RadiusSheetTop),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("Precision Cut Trim", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
@@ -108,7 +117,11 @@ fun VideoTrimmerSheet(
                 Text("End: ${formatDuration(range.endInclusive.toLong())}", style = MaterialTheme.typography.labelLarge.tnum(), color = colors.textPrimary)
             }
 
-            RangeSlider(value = range, onValueChange = { if (!exporting) range = it }, valueRange = 0f..maxMs)
+            RangeSlider(
+                value = range,
+                onValueChange = { if (!exporting) { startFrac = (it.start / maxMs).coerceIn(0f, 1f); endFrac = (it.endInclusive / maxMs).coerceIn(0f, 1f) } },
+                valueRange = 0f..maxMs,
+            )
 
             Column(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AeroTokens.RadiusCard))
@@ -136,6 +149,16 @@ fun VideoTrimmerSheet(
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(AeroTokens.RadiusPill)),
                     )
                     Text("Trimming... $trimProgress%", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.textSecondary)
+                    OutlinedButton(
+                        onClick = {
+                            activeTransformer?.cancel()
+                            activeTransformer = null
+                            exporting = false
+                            onResult("Trim cancelled")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                    ) { Text("Cancel") }
                 }
             }
 
@@ -228,15 +251,15 @@ private fun exportTrimmedVideo(
 
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                 tempOut.delete()
-                onDone("Trim failed: ${exportException.message ?: "codec error"}")
+                Handler(Looper.getMainLooper()).post { onDone("Could not trim this video format") }
             }
         })
         .build()
 
     runCatching { transformer.start(edited, tempOut.absolutePath) }
-        .onFailure { err ->
+        .onFailure {
             tempOut.delete()
-            onDone("Trim failed: ${err.message ?: "unable to start"}")
+            Handler(Looper.getMainLooper()).post { onDone("Could not trim this video format") }
         }
 
     return transformer
@@ -244,8 +267,11 @@ private fun exportTrimmedVideo(
 
 private fun readVideoDurationMs(path: String): Long = runCatching {
     val retriever = MediaMetadataRetriever()
-    retriever.setDataSource(path)
-    val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-    retriever.release()
-    durStr?.toLongOrNull() ?: 0L
+    try {
+        retriever.setDataSource(path)
+        val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+        durStr?.toLongOrNull() ?: 0L
+    } finally {
+        runCatching { retriever.release() }
+    }
 }.getOrDefault(0L)

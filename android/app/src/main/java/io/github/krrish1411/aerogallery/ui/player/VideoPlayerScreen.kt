@@ -118,7 +118,7 @@ fun VideoPlayerScreen(
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onAudioSessionIdChanged(newSessionId: Int) { audioSessionId = newSessionId }
             override fun onPlayerError(error: PlaybackException) {
-                onNotify("Playback error: ${error.localizedMessage ?: "unsupported format"}")
+                onNotify(friendlyPlaybackError(error.errorCode))
             }
         }
         player.addListener(listener)
@@ -318,7 +318,7 @@ fun VideoPlayerScreen(
             onOpenTrim = { showTrimmer = true },
             onFrameGrab = {
                 scope.launch {
-                    val saved = grabFrameToGallery(context, item.path, player.currentPosition * 1000L)
+                    val saved = grabFrameToGallery(context, item.contentUri, item.path, player.currentPosition * 1000L)
                     if (saved != null) { onMediaSaved(); onNotify("Frame saved: ${saved.name}") } else onNotify("Frame grab failed")
                 }
             },
