@@ -78,11 +78,12 @@ pub fn decode_jxl_to_rgba(bytes: Vec<u8>) -> Result<DecodedImage, JxlError> {
     let channels = stream.channels();
     let samples = stream.buf();
 
-    let pixels = (width as u64)
-        .checked_mul(height as u64)
-        .ok_or_else(|| JxlError::DecodeFailed {
-            detail: "Image dimensions overflow".to_string(),
-        })?;
+    let pixels =
+        (width as u64)
+            .checked_mul(height as u64)
+            .ok_or_else(|| JxlError::DecodeFailed {
+                detail: "Image dimensions overflow".to_string(),
+            })?;
     if width == 0 || height == 0 || pixels > MAX_JXL_PIXELS {
         return Err(JxlError::DecodeFailed {
             detail: "Image dimensions out of supported range".to_string(),

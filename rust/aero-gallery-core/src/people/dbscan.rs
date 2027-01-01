@@ -21,11 +21,7 @@ fn unit_cosine_distance(a: &[f32], b: &[f32]) -> f32 {
     (1.0 - dot).clamp(0.0, 2.0)
 }
 
-fn region_query(
-    normalized: &[Option<Vec<f32>>],
-    origin_idx: usize,
-    epsilon: f32,
-) -> Vec<usize> {
+fn region_query(normalized: &[Option<Vec<f32>>], origin_idx: usize, epsilon: f32) -> Vec<usize> {
     let Some(origin) = normalized[origin_idx].as_deref() else {
         return Vec::new();
     };

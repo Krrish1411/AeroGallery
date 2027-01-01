@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,7 +122,7 @@ private fun AeroGalleryRoot(
     var playerTarget by remember { mutableStateOf<MediaItem?>(null) }
     var shareTargets by remember { mutableStateOf<List<MediaItem>?>(null) }
     var infoTarget by remember { mutableStateOf<MediaItem?>(null) }
-    var activeToolRoute by remember { mutableStateOf<String?>(null) }
+    var activeToolRoute by rememberSaveable { mutableStateOf<String?>(null) }
     var vaultRoute by remember { mutableStateOf<String?>(null) }
     var activeVaultKey by remember { mutableStateOf<ByteArray?>(null) }
     var returnToAlbumsOnBack by remember { mutableStateOf(false) }

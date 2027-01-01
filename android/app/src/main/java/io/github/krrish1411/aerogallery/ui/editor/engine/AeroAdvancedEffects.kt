@@ -122,38 +122,52 @@ object AeroAdvancedEffects {
         val w = src.width
         val h = src.height
         if (w < 3 || h < 3) return src
-        val input = IntArray(w * h)
-        val output = IntArray(w * h)
-        src.getPixels(input, 0, w, 0, 0, w, h)
-        input.copyInto(output)
-        val k = strength * 0.9f
-
-        for (y in 1 until h - 1) {
-            val row = y * w
-            for (x in 1 until w - 1) {
-                val idx = row + x
-                val c = input[idx]
-                val up = input[idx - w]
-                val dn = input[idx + w]
-                val lf = input[idx - 1]
-                val rt = input[idx + 1]
-
-                val rC = (c shr 16) and 0xFF
-                val gC = (c shr 8) and 0xFF
-                val bC = c and 0xFF
-
-                val rBlur = (((up shr 16) and 0xFF) + ((dn shr 16) and 0xFF) + ((lf shr 16) and 0xFF) + ((rt shr 16) and 0xFF)) shr 2
-                val gBlur = (((up shr 8) and 0xFF) + ((dn shr 8) and 0xFF) + ((lf shr 8) and 0xFF) + ((rt shr 8) and 0xFF)) shr 2
-                val bBlur = ((up and 0xFF) + (dn and 0xFF) + (lf and 0xFF) + (rt and 0xFF)) shr 2
-
-                val r = max(0, min(255, (rC + (rC - rBlur) * k).toInt()))
-                val g = max(0, min(255, (gC + (gC - gBlur) * k).toInt()))
-                val b = max(0, min(255, (bC + (bC - bBlur) * k).toInt()))
-                output[idx] = (c and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
-            }
-        }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        out.setPixels(output, 0, w, 0, 0, w, h)
+        val k = strength * 0.9f
+        val stripRows = 128
+        val inBuf = IntArray(w * (min(stripRows, h) + 2))
+        val outBuf = IntArray(w * min(stripRows, h))
+
+        var yStart = 0
+        while (yStart < h) {
+            val stripH = min(stripRows, h - yStart)
+            val srcTop = max(0, yStart - 1)
+            val srcBottom = min(h, yStart + stripH + 1)
+            val srcH = srcBottom - srcTop
+            src.getPixels(inBuf, 0, w, 0, srcTop, w, srcH)
+
+            for (localY in 0 until stripH) {
+                val y = yStart + localY
+                val inRow = (y - srcTop) * w
+                val outRow = localY * w
+                for (x in 0 until w) {
+                    val c = inBuf[inRow + x]
+                    if (y == 0 || y == h - 1 || x == 0 || x == w - 1) {
+                        outBuf[outRow + x] = c
+                        continue
+                    }
+                    val up = inBuf[inRow - w + x]
+                    val dn = inBuf[inRow + w + x]
+                    val lf = inBuf[inRow + x - 1]
+                    val rt = inBuf[inRow + x + 1]
+
+                    val rC = (c shr 16) and 0xFF
+                    val gC = (c shr 8) and 0xFF
+                    val bC = c and 0xFF
+
+                    val rBlur = (((up shr 16) and 0xFF) + ((dn shr 16) and 0xFF) + ((lf shr 16) and 0xFF) + ((rt shr 16) and 0xFF)) shr 2
+                    val gBlur = (((up shr 8) and 0xFF) + ((dn shr 8) and 0xFF) + ((lf shr 8) and 0xFF) + ((rt shr 8) and 0xFF)) shr 2
+                    val bBlur = ((up and 0xFF) + (dn and 0xFF) + (lf and 0xFF) + (rt and 0xFF)) shr 2
+
+                    val r = max(0, min(255, (rC + (rC - rBlur) * k).toInt()))
+                    val g = max(0, min(255, (gC + (gC - gBlur) * k).toInt()))
+                    val b = max(0, min(255, (bC + (bC - bBlur) * k).toInt()))
+                    outBuf[outRow + x] = (c and 0xFF000000.toInt()) or (r shl 16) or (g shl 8) or b
+                }
+            }
+            out.setPixels(outBuf, 0, w, 0, yStart, w, stripH)
+            yStart += stripH
+        }
         return out
     }
 }
