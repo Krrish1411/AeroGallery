@@ -84,32 +84,53 @@ object AeroShaderPipeline {
         val table = cube.rgbTable
         val width = bitmap.width
         val height = bitmap.height
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val stripRows = 128
+        val pixels = IntArray(width * minOf(stripRows, height))
+        val sizeSq = size * size
 
-        for (i in pixels.indices) {
-            val px = pixels[i]
-            val a = px and 0xFF000000.toInt()
-            val r = (px shr 16) and 0xFF
-            val g = (px shr 8) and 0xFF
-            val b = px and 0xFF
+        fun sampleCorner(bi: Int, gi: Int, ri: Int, ch: Int): Float {
+            val off = (bi * sizeSq + gi * size + ri) * 3 + ch
+            return if (off in table.indices) table[off].coerceIn(0f, 1f) * 255f else 0f
+        }
+        fun trilerp(rf: Float, gf: Float, bf: Float, r0: Int, r1: Int, g0: Int, g1: Int, b0: Int, b1: Int, ch: Int): Float {
+            val c000 = sampleCorner(b0, g0, r0, ch); val c100 = sampleCorner(b0, g0, r1, ch)
+            val c010 = sampleCorner(b0, g1, r0, ch); val c110 = sampleCorner(b0, g1, r1, ch)
+            val c001 = sampleCorner(b1, g0, r0, ch); val c101 = sampleCorner(b1, g0, r1, ch)
+            val c011 = sampleCorner(b1, g1, r0, ch); val c111 = sampleCorner(b1, g1, r1, ch)
+            val c00 = c000 + (c100 - c000) * rf; val c10 = c010 + (c110 - c010) * rf
+            val c01 = c001 + (c101 - c001) * rf; val c11 = c011 + (c111 - c011) * rf
+            val c0 = c00 + (c10 - c00) * gf; val c1 = c01 + (c11 - c01) * gf
+            return c0 + (c1 - c0) * bf
+        }
 
-            val ri = (r * maxIdx / 255f).toInt().coerceIn(0, maxIdx)
-            val gi = (g * maxIdx / 255f).toInt().coerceIn(0, maxIdx)
-            val bi = (b * maxIdx / 255f).toInt().coerceIn(0, maxIdx)
-            val offset = (bi * size * size + gi * size + ri) * 3
-            if (offset + 2 < table.size) {
-                val lr = (table[offset].coerceIn(0f, 1f) * 255f)
-                val lg = (table[offset + 1].coerceIn(0f, 1f) * 255f)
-                val lb = (table[offset + 2].coerceIn(0f, 1f) * 255f)
+        var y = 0
+        while (y < height) {
+            val h = minOf(stripRows, height - y)
+            bitmap.getPixels(pixels, 0, width, 0, y, width, h)
+            val count = width * h
+            for (i in 0 until count) {
+                val px = pixels[i]
+                val a = px and 0xFF000000.toInt()
+                val r = (px shr 16) and 0xFF
+                val g = (px shr 8) and 0xFF
+                val b = px and 0xFF
+                val rx = r * maxIdx / 255f; val gx = g * maxIdx / 255f; val bx = b * maxIdx / 255f
+                val r0 = rx.toInt().coerceIn(0, maxIdx); val r1 = (r0 + 1).coerceAtMost(maxIdx)
+                val g0 = gx.toInt().coerceIn(0, maxIdx); val g1 = (g0 + 1).coerceAtMost(maxIdx)
+                val b0 = bx.toInt().coerceIn(0, maxIdx); val b1 = (b0 + 1).coerceAtMost(maxIdx)
+                val rf = rx - r0; val gf = gx - g0; val bf = bx - b0
+                val lr = trilerp(rf, gf, bf, r0, r1, g0, g1, b0, b1, 0)
+                val lg = trilerp(rf, gf, bf, r0, r1, g0, g1, b0, b1, 1)
+                val lb = trilerp(rf, gf, bf, r0, r1, g0, g1, b0, b1, 2)
                 val nr = (r + (lr - r) * k).toInt().coerceIn(0, 255)
                 val ng = (g + (lg - g) * k).toInt().coerceIn(0, 255)
                 val nb = (b + (lb - b) * k).toInt().coerceIn(0, 255)
                 pixels[i] = a or (nr shl 16) or (ng shl 8) or nb
             }
+            out.setPixels(pixels, 0, width, 0, y, width, h)
+            y += h
         }
-        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        out.setPixels(pixels, 0, width, 0, 0, width, height)
         return out
     }
 

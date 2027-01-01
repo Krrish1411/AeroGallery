@@ -274,7 +274,9 @@ fun PhotoEditorScreen(
             showOriginal = showOriginal, showHistogram = showHistogram, histogram = histogram,
             privacyStrokes = privacyStrokes, frameEnabled = previewFrame?.isFramed == true,
             unframedContentSize = previewFrame?.let { it.contentWidth to it.contentHeight },
-            onStrokeMutated = { savedStrokesJson = encodePrivacyStrokes(privacyStrokes); strokeRevision++ },
+            onStrokeMutated = { strokeRevision++ },
+            onStrokeStart = { pushUndoSnapshot(currentSnapshot()) },
+            onStrokeEnd = { savedStrokesJson = encodePrivacyStrokes(privacyStrokes) },
             onShowOriginalChange = { showOriginal = it }, modifier = Modifier.weight(1f),
         )
 

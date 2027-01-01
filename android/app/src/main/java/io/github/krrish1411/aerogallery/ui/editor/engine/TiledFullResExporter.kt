@@ -41,16 +41,22 @@ object TiledFullResExporter {
         cropAspect: CropAspect = CropAspect.ORIGINAL,
     ): File? = withContext(Dispatchers.IO) {
         runCatching {
-            val mutable = ExifBitmapLoader.decodeOrientedBitmap(
+            val srcBmp = ExifBitmapLoader.decodeOrientedBitmap(
                 path = sourceFile.absolutePath,
                 maxDimension = MAX_EXPORT_DIM,
-                mutable = true,
+                mutable = false,
             ) ?: return@withContext null
-            val canvas = Canvas(mutable)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                colorFilter = ColorMatrixColorFilter(AeroShaderPipeline.buildPreviewColorMatrix(state, lutPreset))
+            val mutable = try {
+                val dst = Bitmap.createBitmap(srcBmp.width, srcBmp.height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(dst)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    colorFilter = ColorMatrixColorFilter(AeroShaderPipeline.buildPreviewColorMatrix(state, lutPreset))
+                }
+                canvas.drawBitmap(srcBmp, 0f, 0f, paint)
+                dst
+            } finally {
+                if (!srcBmp.isRecycled) srcBmp.recycle()
             }
-            canvas.drawBitmap(mutable, 0f, 0f, paint)
 
             val afterLut = if (customCube != null) {
                 val mapped = AeroShaderPipeline.applyCubeLut(mutable, customCube, state.lutIntensity)
@@ -99,7 +105,7 @@ object TiledFullResExporter {
                     finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
                 }
                 finalBitmap.recycle()
-                preserveBasicExif(sourceFile, tempOut)
+                preserveBasicExif(sourceFile, tempOut, includeGps = privacyStrokes.isEmpty())
 
                 val insertedUri = ScopedMediaWriter.insertImage(
                     context = context,
@@ -115,28 +121,31 @@ object TiledFullResExporter {
         }.getOrNull()
     }
 
-    private fun preserveBasicExif(src: File, dst: File) {
+    private fun preserveBasicExif(src: File, dst: File, includeGps: Boolean = true) {
         runCatching {
             val from = ExifInterface(src.absolutePath)
             val to = ExifInterface(dst.absolutePath)
-            listOf(
-                ExifInterface.TAG_MAKE,
-                ExifInterface.TAG_MODEL,
-                ExifInterface.TAG_F_NUMBER,
-                ExifInterface.TAG_EXPOSURE_TIME,
-                ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
-                ExifInterface.TAG_FOCAL_LENGTH,
-                ExifInterface.TAG_DATETIME_ORIGINAL,
-                ExifInterface.TAG_DATETIME_DIGITIZED,
-                ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
-                ExifInterface.TAG_SUBSEC_TIME_ORIGINAL,
-                ExifInterface.TAG_GPS_LATITUDE,
-                ExifInterface.TAG_GPS_LATITUDE_REF,
-                ExifInterface.TAG_GPS_LONGITUDE,
-                ExifInterface.TAG_GPS_LONGITUDE_REF,
-                ExifInterface.TAG_GPS_ALTITUDE,
-                ExifInterface.TAG_GPS_ALTITUDE_REF,
-            ).forEach { tag -> from.getAttribute(tag)?.let { to.setAttribute(tag, it) } }
+            val tags = buildList {
+                add(ExifInterface.TAG_MAKE)
+                add(ExifInterface.TAG_MODEL)
+                add(ExifInterface.TAG_F_NUMBER)
+                add(ExifInterface.TAG_EXPOSURE_TIME)
+                add(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
+                add(ExifInterface.TAG_FOCAL_LENGTH)
+                add(ExifInterface.TAG_DATETIME_ORIGINAL)
+                add(ExifInterface.TAG_DATETIME_DIGITIZED)
+                add(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)
+                add(ExifInterface.TAG_SUBSEC_TIME_ORIGINAL)
+                if (includeGps) {
+                    add(ExifInterface.TAG_GPS_LATITUDE)
+                    add(ExifInterface.TAG_GPS_LATITUDE_REF)
+                    add(ExifInterface.TAG_GPS_LONGITUDE)
+                    add(ExifInterface.TAG_GPS_LONGITUDE_REF)
+                    add(ExifInterface.TAG_GPS_ALTITUDE)
+                    add(ExifInterface.TAG_GPS_ALTITUDE_REF)
+                }
+            }
+            tags.forEach { tag -> from.getAttribute(tag)?.let { to.setAttribute(tag, it) } }
             to.saveAttributes()
         }
     }

@@ -45,6 +45,8 @@ internal fun EditorPreviewCanvas(
     frameEnabled: Boolean,
     unframedContentSize: Pair<Int, Int>?,
     onStrokeMutated: () -> Unit,
+    onStrokeStart: () -> Unit = {},
+    onStrokeEnd: () -> Unit = {},
     onShowOriginalChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -68,6 +70,7 @@ internal fun EditorPreviewCanvas(
                             } else fitted
                             val mapped = EditorCoordinateMapper.mapDisplayPointToNormalized(start.x, start.y, targetRect)
                                 ?: return@detectDragGestures
+                            onStrokeStart()
                             val list = mutableListOf(NormalizedBrushPoint(mapped.first, mapped.second))
                             activePoints = list
                             privacyStrokes.add(PrivacyStroke(PrivacyBrushMode.PIXELATE, 0.08f, list.toList()))
@@ -94,7 +97,7 @@ internal fun EditorPreviewCanvas(
                             }
                             change.consume()
                         },
-                        onDragEnd = { activePoints = null; activeIdx = -1 },
+                        onDragEnd = { activePoints = null; activeIdx = -1; onStrokeEnd() },
                     )
                 } else {
                     detectTapGestures(onPress = { onShowOriginalChange(true); tryAwaitRelease(); onShowOriginalChange(false) })
