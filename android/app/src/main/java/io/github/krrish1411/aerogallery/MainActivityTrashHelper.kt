@@ -69,27 +69,35 @@ internal fun rememberOverlayTrashCoordinator(
             true
         } else {
             trashMutex.withLock {
-                withContext(Dispatchers.Main) {
-                    val sender = if (isTrash) {
-                        app.mediaRepository.createTrashRequest(items)
-                    } else {
-                        app.mediaRepository.createUntrashRequest(items)
-                    }
-                    if (sender == null) {
-                        false
-                    } else {
-                        val deferred = CompletableDeferred<Boolean>()
-                        pendingTrashDeferred = deferred
-                        pendingViewerDismiss = false
-                        runCatching {
-                            trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                        }.onFailure {
-                            pendingTrashDeferred = null
-                            deferred.complete(false)
+                var allAccepted = true
+                for (chunk in items.chunked(150)) {
+                    val accepted = withContext(Dispatchers.Main) {
+                        val sender = if (isTrash) {
+                            app.mediaRepository.createTrashRequest(chunk)
+                        } else {
+                            app.mediaRepository.createUntrashRequest(chunk)
                         }
-                        deferred.await()
+                        if (sender == null) {
+                            false
+                        } else {
+                            val deferred = CompletableDeferred<Boolean>()
+                            pendingTrashDeferred = deferred
+                            pendingViewerDismiss = false
+                            runCatching {
+                                trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                            }.onFailure {
+                                pendingTrashDeferred = null
+                                deferred.complete(false)
+                            }
+                            deferred.await()
+                        }
+                    }
+                    if (!accepted) {
+                        allAccepted = false
+                        break
                     }
                 }
+                allAccepted
             }
         }
     }

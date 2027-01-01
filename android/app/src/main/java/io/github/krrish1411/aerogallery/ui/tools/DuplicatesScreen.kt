@@ -35,7 +35,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,9 +82,10 @@ fun DuplicatesScreen(
     media: List<MediaItem>,
     onBack: () -> Unit,
     onPreviewItem: (MediaItem) -> Unit = {},
-    onTrashExtras: (List<MediaItem>) -> Unit,
+    onTrashExtras: suspend (List<MediaItem>) -> Int,
 ) {
     val colors = Aero.colors
+    val scope = rememberCoroutineScope()
     var modeIndex by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf(true) }
     var scannedCount by remember { mutableIntStateOf(0) }
@@ -191,9 +194,14 @@ fun DuplicatesScreen(
                             enabled = !isTrashing,
                             onClick = {
                                 isTrashing = true
-                                DuplicatesScanCache.invalidate()
-                                onTrashExtras(extras)
-                                isTrashing = false
+                                scope.launch {
+                                    try {
+                                        val trashed = onTrashExtras(extras)
+                                        if (trashed > 0) DuplicatesScanCache.invalidate()
+                                    } finally {
+                                        isTrashing = false
+                                    }
+                                }
                             },
                             shape = RoundedCornerShape(AeroTokens.RadiusPill),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.danger, contentColor = colors.onAccent),

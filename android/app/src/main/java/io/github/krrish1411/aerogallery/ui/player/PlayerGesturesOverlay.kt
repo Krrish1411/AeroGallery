@@ -10,12 +10,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +51,15 @@ fun PlayerGesturesOverlay(
     var widthPx by remember { mutableFloatStateOf(1f) }
     var heightPx by remember { mutableFloatStateOf(1f) }
     var hudText by remember { mutableStateOf<String?>(null) }
+    var isLongPressActive by remember { mutableStateOf(false) }
+    var tapBadgeTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(tapBadgeTick) {
+        if (tapBadgeTick > 0) {
+            delay(700L)
+            if (!isLongPressActive) hudText = null
+        }
+    }
 
     val currentBrightness by rememberUpdatedState(brightness)
     val currentVolumeBoost by rememberUpdatedState(volumeBoost)
@@ -76,15 +88,18 @@ fun PlayerGesturesOverlay(
                             currentOnSeek(10_000L)
                             hudText = "+10s"
                         }
+                        tapBadgeTick++
                     },
                     onLongPress = {
                         if (controlsLocked) return@detectTapGestures
+                        isLongPressActive = true
                         currentOnHoldSpeed(true)
                         hudText = "2.0x Speed"
                     },
                     onPress = {
                         tryAwaitRelease()
-                        if (!controlsLocked) {
+                        if (!controlsLocked && isLongPressActive) {
+                            isLongPressActive = false
                             currentOnHoldSpeed(false)
                             hudText = null
                         }
@@ -95,10 +110,12 @@ fun PlayerGesturesOverlay(
                 if (controlsLocked) return@pointerInput
                 var axisLocked = 0 // 0 = unset, 1 = horizontal, 2 = vertical
                 var startX = 0f
+                var cumulativeSeekMs = 0L
                 detectDragGestures(
                     onDragStart = { offset ->
                         axisLocked = 0
                         startX = offset.x
+                        cumulativeSeekMs = 0L
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
@@ -107,8 +124,10 @@ fun PlayerGesturesOverlay(
                         }
                         if (axisLocked == 1) {
                             val deltaMs = (dragAmount.x * 140f).toLong()
+                            cumulativeSeekMs += deltaMs
                             currentOnSeek(deltaMs)
-                            hudText = if (deltaMs >= 0) "+${deltaMs / 1000}s" else "${deltaMs / 1000}s"
+                            val secs = cumulativeSeekMs / 1000L
+                            hudText = if (secs >= 0L) "+${secs}s" else "${secs}s"
                         } else {
                             val delta = -dragAmount.y / heightPx
                             if (startX < widthPx * 0.5f) {

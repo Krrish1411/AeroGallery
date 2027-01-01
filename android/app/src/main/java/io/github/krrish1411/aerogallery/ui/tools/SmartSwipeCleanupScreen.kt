@@ -73,6 +73,13 @@ import kotlin.math.roundToInt
  * 4-card image preloading, KEEP/TRASH stamps & haptic threshold tick.
  * Batches all left-swiped items into a single OS Trash confirmation prompt.
  */
+private object SmartSwipeSessionCache {
+    var deckIds: List<Long> = emptyList()
+    var historyIndices: List<Int> = emptyList()
+    var historyWasTrash: List<Boolean> = emptyList()
+    var queuedTrashIds: List<Long> = emptyList()
+}
+
 @Composable
 fun SmartSwipeCleanupScreen(
     media: List<MediaItem>,
@@ -85,17 +92,19 @@ fun SmartSwipeCleanupScreen(
     val scope = rememberCoroutineScope()
 
     val mediaById = remember(media) { media.associateBy { it.id } }
-    var deckIds by rememberSaveable {
-        mutableStateOf(media.filterNot { it.path.contains("/.avlt/") }.map { it.id })
+    var deckIds by remember {
+        val fresh = media.filterNot { it.path.contains("/.avlt/") }.map { it.id }
+        if (SmartSwipeSessionCache.deckIds.isEmpty()) SmartSwipeSessionCache.deckIds = fresh
+        mutableStateOf(SmartSwipeSessionCache.deckIds)
     }
     val sessionDeck = remember(deckIds, mediaById) {
         deckIds.mapNotNull { mediaById[it] }
     }
     var currentIndex by rememberSaveable { mutableIntStateOf(0) }
     var cleanedBytes by rememberSaveable { mutableLongStateOf(0L) }
-    var queuedTrashIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
-    var historyIndices by rememberSaveable { mutableStateOf(emptyList<Int>()) }
-    var historyWasTrash by rememberSaveable { mutableStateOf(emptyList<Boolean>()) }
+    var queuedTrashIds by remember { mutableStateOf(SmartSwipeSessionCache.queuedTrashIds) }
+    var historyIndices by remember { mutableStateOf(SmartSwipeSessionCache.historyIndices) }
+    var historyWasTrash by remember { mutableStateOf(SmartSwipeSessionCache.historyWasTrash) }
     var crossedThreshold by remember { mutableStateOf(false) }
     var actionBusy by remember { mutableStateOf(false) }
     var showBackDialog by remember { mutableStateOf(false) }
@@ -111,9 +120,14 @@ fun SmartSwipeCleanupScreen(
                 try {
                     val itemsToTrash = sessionDeck.filter { it.id in queuedTrashIds }
                     val trashed = onTrashBatch(itemsToTrash)
-                    if (trashed > 0) {
+                    if (trashed >= itemsToTrash.size) {
                         queuedTrashIds = emptyList()
+                        SmartSwipeSessionCache.queuedTrashIds = emptyList()
                         onBack()
+                    } else if (trashed > 0) {
+                        val remaining = itemsToTrash.drop(trashed).map { it.id }
+                        queuedTrashIds = remaining
+                        SmartSwipeSessionCache.queuedTrashIds = remaining
                     }
                 } finally {
                     actionBusy = false

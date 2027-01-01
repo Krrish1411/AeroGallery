@@ -18,6 +18,9 @@ import io.github.krrish1411.aerogallery.data.MediaRepository
 import io.github.krrish1411.aerogallery.data.VaultBackupManager
 import io.github.krrish1411.aerogallery.data.VaultRepository
 import io.github.krrish1411.aerogallery.data.people.PeopleAddonManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okio.Path.Companion.toOkioPath
 import java.io.File
 
@@ -34,6 +37,7 @@ class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
     val vaultRepository: VaultRepository by lazy { VaultRepository(this) }
     val peopleAddonManager: PeopleAddonManager by lazy { PeopleAddonManager(this) }
     val thumbPrewarmer: BackgroundThumbPrewarmer by lazy { BackgroundThumbPrewarmer(this, cacheManager) }
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()

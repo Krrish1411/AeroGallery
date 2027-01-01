@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.Base64
 import io.github.krrish1411.aerogallery.bridge.VaultCryptoBridge
 import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
+import io.github.krrish1411.aerogallery.ui.vault.VaultLockoutHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -143,11 +144,16 @@ class VaultRepository(private val context: Context) {
             unlocked.second.fill(0)
             return@withContext false
         }
-        val newSlot = wrapSlot(newPin.toByteArray(Charsets.UTF_8), unlocked.second, slotIdx.toLong())
+        val newPinBytes = newPin.toByteArray(Charsets.UTF_8)
+        val newSlot = try { wrapSlot(newPinBytes, unlocked.second, slotIdx.toLong()) } finally { newPinBytes.fill(0) }
         slots.put(slotIdx, newSlot)
         hdr.put("slots", slots)
         unlocked.second.fill(0)
         VaultStorageHelpers.atomicWriteText(headerFile, hdr.toString())
+        if (!isDecoy) {
+            File(vaultRoot, "bio.wrap").delete()
+            File(vaultRoot, "bio.wrap.bak").delete()
+        }
         true
     }
 
@@ -277,6 +283,11 @@ class VaultRepository(private val context: Context) {
                 }
                 ensureNoMedia()
             }
+            runCatching {
+                val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                if (ks.containsAlias("aero_vault_biometric_mk")) ks.deleteEntry("aero_vault_biometric_mk")
+            }
+            VaultLockoutHelper.clear(context)
         }
     }
 

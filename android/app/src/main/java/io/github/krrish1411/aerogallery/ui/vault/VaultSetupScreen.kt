@@ -1,7 +1,14 @@
 package io.github.krrish1411.aerogallery.ui.vault
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -66,7 +73,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun VaultSetupScreen(
     onBack: () -> Unit,
-    onSetupComplete: (pin: String, recoveryKey: String, decoyPin: String?, onMasterKeyReady: ((ByteArray) -> Unit)?) -> Unit,
+    onSetupComplete: (pin: String, recoveryKey: String, decoyPin: String?, onMasterKeyReady: ((ByteArray) -> Unit)?, onSetupFailed: (String) -> Unit) -> Unit,
 ) {
     val colors = Aero.colors
     val context = LocalContext.current
@@ -113,7 +120,7 @@ fun VaultSetupScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, enabled = !submitting) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
             }
             Text("Set Up Aero Vault", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
@@ -193,11 +200,30 @@ fun VaultSetupScreen(
             ) {
                 Text("260-bit Offline Recovery Key (Shown Once)", style = MaterialTheme.typography.labelLarge, color = colors.warning)
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = recoveryKey.ifBlank { "Unavailable" },
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold).tnum(),
-                    color = colors.textPrimary,
-                )
+                SelectionContainer {
+                    Text(
+                        text = recoveryKey.ifBlank { "Unavailable" },
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold).tnum(),
+                        color = colors.textPrimary,
+                    )
+                }
+                if (recoveryKey.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = ClipData.newPlainText("Aero Vault Recovery Key", recoveryKey).apply {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    description.extras = PersistableBundle().apply {
+                                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                    }
+                                }
+                            }
+                            cb?.setPrimaryClip(clip)
+                        },
+                        shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                    ) { Text("Copy Recovery Key") }
+                }
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = savedKeyConfirmed, onCheckedChange = { savedKeyConfirmed = it })
@@ -244,7 +270,10 @@ fun VaultSetupScreen(
                             }
                         }
                     } else null
-                    onSetupComplete(pin, recoveryKey, decoyPin.ifBlank { null }, enrollCallback)
+                    onSetupComplete(pin, recoveryKey, decoyPin.ifBlank { null }, enrollCallback) { err ->
+                        submitting = false
+                        restoreMessage = err
+                    }
                 },
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 shape = RoundedCornerShape(AeroTokens.RadiusPill),

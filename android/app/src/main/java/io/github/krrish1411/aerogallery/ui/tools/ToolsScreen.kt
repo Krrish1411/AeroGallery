@@ -141,7 +141,7 @@ fun ToolsScreen(
                         onClick = onPurgeCache,
                         shape = RoundedCornerShape(AeroTokens.RadiusPill),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent.copy(alpha = 0.14f),
+                            containerColor = colors.accent.copy(alpha = if (colors.isDark) 0.14f else 0.10f),
                             contentColor = colors.accent,
                         ),
                         elevation = null,

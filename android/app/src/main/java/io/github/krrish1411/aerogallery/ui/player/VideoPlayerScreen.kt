@@ -12,18 +12,8 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -178,8 +168,12 @@ fun VideoPlayerScreen(
         }
     }
 
+    LaunchedEffect(isPlaying, item.width, item.height) {
+        VideoPlayerPipState.syncAutoPipParams(activity, isPlaying, item.width, item.height)
+    }
+    DisposableEffect(activity) { onDispose { VideoPlayerPipState.disableAutoPip(activity) } }
     LaunchedEffect(speed) { player.setPlaybackSpeed(speed) }
-    LaunchedEffect(volumeBoost) {
+    LaunchedEffect(volumeBoost, enhancer) {
         player.volume = volumeBoost.coerceIn(0f, 1f)
         runCatching {
             if (volumeBoost > 1f) {
@@ -207,7 +201,7 @@ fun VideoPlayerScreen(
         }
     }
 
-    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+    val speeds = VIDEO_SPEEDS
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(

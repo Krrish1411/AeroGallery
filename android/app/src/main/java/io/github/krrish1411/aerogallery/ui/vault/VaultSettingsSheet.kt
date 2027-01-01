@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
+import io.github.krrish1411.aerogallery.AeroGalleryApp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -62,15 +65,26 @@ fun VaultSettingsSheet(
 ) {
     val colors = Aero.colors
     val context = LocalContext.current
+    val app = context.applicationContext as AeroGalleryApp
     val scope = rememberCoroutineScope()
+    var isBusy by remember { mutableStateOf(false) }
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
         VaultLockGuard.markFilePickerClosed()
         if (uri != null) {
-            scope.launch {
-                val ok = VaultBackupManager.exportEncryptedBackup(context, uri)
-                onNotify(if (ok) "Encrypted backup exported" else "Backup export failed")
+            isBusy = true
+            app.appScope.launch {
+                VaultLockGuard.beginIoLease()
+                val ok = try {
+                    VaultBackupManager.exportEncryptedBackup(context, uri)
+                } finally {
+                    VaultLockGuard.endIoLease()
+                }
+                scope.launch {
+                    isBusy = false
+                    onNotify(if (ok) "Encrypted backup exported" else "Backup export failed")
+                }
             }
         }
     }
@@ -79,13 +93,22 @@ fun VaultSettingsSheet(
     ) { uri ->
         VaultLockGuard.markFilePickerClosed()
         if (uri != null) {
-            scope.launch {
-                val res = VaultBackupManager.restoreEncryptedBackupResult(context, uri)
-                if (res is VaultBackupManager.VaultRestoreResult.Ok) {
-                    onDismiss()
-                    onVaultRestored()
-                } else {
-                    onNotify((res as VaultBackupManager.VaultRestoreResult.Error).message)
+            isBusy = true
+            app.appScope.launch {
+                VaultLockGuard.beginIoLease()
+                val res = try {
+                    VaultBackupManager.restoreEncryptedBackupResult(context, uri)
+                } finally {
+                    VaultLockGuard.endIoLease()
+                }
+                scope.launch {
+                    isBusy = false
+                    if (res is VaultBackupManager.VaultRestoreResult.Ok) {
+                        onDismiss()
+                        onVaultRestored()
+                    } else {
+                        onNotify((res as VaultBackupManager.VaultRestoreResult.Error).message)
+                    }
                 }
             }
         }
@@ -95,32 +118,14 @@ fun VaultSettingsSheet(
     var showRestoreConfirm by remember { mutableStateOf(false) }
     var currentPin by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
+    var confirmNewPin by remember { mutableStateOf("") }
     var wipePin by remember { mutableStateOf("") }
     var pinBusy by remember { mutableStateOf(false) }
     var wipeBusy by remember { mutableStateOf(false) }
-    val lockoutPrefs = remember(context) { context.getSharedPreferences("aero_vault_lockout", Context.MODE_PRIVATE) }
     val pinKeyboard = remember { KeyboardOptions(keyboardType = KeyboardType.NumberPassword) }
-    fun checkLockoutRemainingSec(): Long {
-        val now = SystemClock.elapsedRealtime()
-        val lockUntil = lockoutPrefs.getLong("lockout_until_elapsed_ms", 0L)
-        return if (now < lockUntil) ((lockUntil - now) / 1000L).coerceAtLeast(1L) else 0L
-    }
-    fun clearLockout() {
-        lockoutPrefs.edit().putInt("failed_attempts", 0).putLong("lockout_until_elapsed_ms", 0L).putLong("lockout_duration_ms", 0L).apply()
-    }
-    fun recordLockoutFailure(): Long {
-        val now = SystemClock.elapsedRealtime()
-        val attempts = lockoutPrefs.getInt("failed_attempts", 0) + 1
-        val penaltyMs = when { attempts >= 9 -> 900_000L; attempts >= 7 -> 300_000L; attempts >= 6 -> 60_000L; attempts >= 5 -> 15_000L; else -> 0L }
-        val boot = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
-        lockoutPrefs.edit().putInt("failed_attempts", attempts).putInt("boot_count", boot)
-            .putLong("lockout_duration_ms", penaltyMs)
-            .putLong("lockout_until_elapsed_ms", if (penaltyMs > 0L) now + penaltyMs else 0L).apply()
-        return penaltyMs
-    }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isBusy) onDismiss() },
         containerColor = colors.bgSurface,
     ) {
         Column(
@@ -132,9 +137,11 @@ fun VaultSettingsSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Vault Settings", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
+            if (isBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(4.dp))
 
             OutlinedButton(
+                enabled = !isBusy,
                 onClick = { showChangePin = true },
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -142,33 +149,46 @@ fun VaultSettingsSheet(
                 Text("Change PIN")
             }
 
-            if (!isDecoySession) {
-                OutlinedButton(
-                    onClick = {
+            OutlinedButton(
+                enabled = !isBusy,
+                onClick = {
+                    if (isDecoySession) {
+                        onNotify("Fingerprint unavailable right now")
+                    } else {
                         onEnrollBiometric()
                         onDismiss()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Outlined.Fingerprint, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                    Text("Re-enroll Fingerprint Unlock")
-                }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Outlined.Fingerprint, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                Text("Re-enroll Fingerprint Unlock")
             }
 
             OutlinedButton(
+                enabled = !isBusy,
                 onClick = {
-                    VaultLockGuard.markFilePickerOpened()
-                    exportBackupLauncher.launch("aero_vault_backup.aerovault")
+                    if (isDecoySession) {
+                        onNotify("Backup unavailable right now")
+                    } else {
+                        VaultLockGuard.markFilePickerOpened()
+                        exportBackupLauncher.launch("aero_vault_backup.aerovault")
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Export Encrypted Backup (.aerovault)") }
 
             OutlinedButton(
-                onClick = { showRestoreConfirm = true },
+                enabled = !isBusy,
+                onClick = {
+                    if (isDecoySession) onNotify("Backup unavailable right now")
+                    else showRestoreConfirm = true
+                },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Restore Encrypted Backup") }
 
             Button(
+                enabled = !isBusy,
                 onClick = { showWipeConfirm = true },
                 colors = ButtonDefaults.buttonColors(containerColor = colors.danger, contentColor = colors.onAccent),
                 modifier = Modifier.fillMaxWidth(),
@@ -181,8 +201,9 @@ fun VaultSettingsSheet(
 
     if (showChangePin) {
         AlertDialog(
-            onDismissRequest = { if (!pinBusy) { currentPin = ""; newPin = ""; showChangePin = false } },
+            onDismissRequest = { if (!pinBusy) { currentPin = ""; newPin = ""; confirmNewPin = ""; showChangePin = false } },
             containerColor = colors.bgSurface,
+            modifier = Modifier.imePadding(),
             title = { Text("Change Vault PIN", color = colors.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,40 +223,44 @@ fun VaultSettingsSheet(
                         keyboardOptions = pinKeyboard,
                         singleLine = true,
                     )
+                    OutlinedTextField(
+                        value = confirmNewPin,
+                        onValueChange = { confirmNewPin = it.filter(Char::isDigit).take(12) },
+                        label = { Text("Confirm New PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = pinKeyboard,
+                        singleLine = true,
+                    )
                 }
             },
             confirmButton = {
                 TextButton(
                     enabled = !pinBusy,
                     onClick = {
-                        val remain = checkLockoutRemainingSec()
-                        if (remain > 0L) {
-                            onNotify("Too many attempts. Try again in ${remain}s")
+                        val remain = VaultLockoutHelper.remainingLockoutSec(context)
+                        if (remain > 0L) { onNotify("Too many attempts. Try again in ${remain}s"); return@TextButton }
+                        if (newPin.length < 6 || newPin != confirmNewPin) {
+                            onNotify(if (newPin.length < 6) "New PIN must be at least 6 digits" else "New PINs do not match")
                             return@TextButton
                         }
                         pinBusy = true
                         scope.launch {
                             try {
                                 val ok = vaultRepository.changePin(currentPin, newPin, isDecoySession)
-                                val newPinValid = newPin.length >= 6
-                                currentPin = ""; newPin = ""
+                                currentPin = ""; newPin = ""; confirmNewPin = ""
                                 if (ok) {
-                                    clearLockout()
-                                    showChangePin = false
-                                    onNotify("PIN updated")
+                                    VaultLockoutHelper.clear(context); showChangePin = false; onNotify("PIN updated")
                                 } else {
-                                    val penaltyMs = if (newPinValid) recordLockoutFailure() else 0L
-                                    onNotify(if (penaltyMs > 0L) "Too many attempts. Locked for ${penaltyMs / 1000L}s" else "Current PIN invalid or new PIN < 6 digits")
+                                    val penaltyMs = VaultLockoutHelper.recordFailure(context)
+                                    onNotify(if (penaltyMs > 0L) "Too many attempts. Locked for ${penaltyMs / 1000L}s" else "Current PIN invalid")
                                 }
-                            } finally {
-                                pinBusy = false
-                            }
+                            } finally { pinBusy = false }
                         }
                     },
                 ) { Text(if (pinBusy) "Saving..." else "Save") }
             },
             dismissButton = {
-                TextButton(enabled = !pinBusy, onClick = { currentPin = ""; newPin = ""; showChangePin = false }) { Text("Cancel") }
+                TextButton(enabled = !pinBusy, onClick = { currentPin = ""; newPin = ""; confirmNewPin = ""; showChangePin = false }) { Text("Cancel") }
             },
         )
     }
@@ -244,6 +269,7 @@ fun VaultSettingsSheet(
         AlertDialog(
             onDismissRequest = { if (!wipeBusy) { wipePin = ""; showWipeConfirm = false } },
             containerColor = colors.bgSurface,
+            modifier = Modifier.imePadding(),
             title = { Text("Confirm Vault Wipe", color = colors.danger) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -262,30 +288,22 @@ fun VaultSettingsSheet(
                 TextButton(
                     enabled = !wipeBusy,
                     onClick = {
-                        val remain = checkLockoutRemainingSec()
-                        if (remain > 0L) {
-                            onNotify("Too many attempts. Try again in ${remain}s")
-                            return@TextButton
-                        }
+                        val remain = VaultLockoutHelper.remainingLockoutSec(context)
+                        if (remain > 0L) { onNotify("Too many attempts. Try again in ${remain}s"); return@TextButton }
                         wipeBusy = true
                         scope.launch {
                             try {
                                 val res = vaultRepository.unlockWithSecret(wipePin)
                                 wipePin = ""
                                 if (res != null && res.first == isDecoySession) {
-                                    res.second.fill(0)
-                                    clearLockout()
-                                    showWipeConfirm = false
-                                    onDismiss()
-                                    onWipeConfirmed()
+                                    res.second.fill(0); VaultLockoutHelper.clear(context); showWipeConfirm = false
+                                    onDismiss(); onWipeConfirmed()
                                 } else {
                                     res?.second?.fill(0)
-                                    val penaltyMs = recordLockoutFailure()
+                                    val penaltyMs = VaultLockoutHelper.recordFailure(context)
                                     onNotify(if (penaltyMs > 0L) "Too many attempts. Locked for ${penaltyMs / 1000L}s" else "Incorrect PIN")
                                 }
-                            } finally {
-                                wipeBusy = false
-                            }
+                            } finally { wipeBusy = false }
                         }
                     },
                 ) { Text(if (wipeBusy) "Checking..." else "Wipe", color = colors.danger) }

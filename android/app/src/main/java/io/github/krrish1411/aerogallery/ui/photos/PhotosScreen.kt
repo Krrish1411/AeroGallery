@@ -68,6 +68,7 @@ fun PhotosScreen(
     externalFilter: MediaFilter? = null,
     onExternalFilterConsumed: () -> Unit = {},
     onClearFolder: () -> Unit = {},
+    hasAnyOverlay: Boolean = false,
     onColumnsChange: (Int) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     onOpenMediaList: (MediaItem, List<MediaItem>) -> Unit = { item, _ -> onOpenMedia(item) },
@@ -119,7 +120,11 @@ fun PhotosScreen(
     }
 
     val inSelection = selectedIds.isNotEmpty()
-    BackHandler(enabled = inSelection) { selectedIds = emptySet() }
+    BackHandler(enabled = inSelection && !hasAnyOverlay) { selectedIds = emptySet() }
+
+    LaunchedEffect(activeFilter, searchQuery, activeFolderName) {
+        selectedIds = emptySet()
+    }
 
     LaunchedEffect(externalFilter) {
         if (externalFilter != null) {
@@ -313,11 +318,11 @@ fun PhotosScreen(
 
         if (inSelection) {
             PhotosSelectionBar(
-                onShare = { onShareSelected(visibleSelected) },
-                onFavorite = { onFavoriteSelected(visibleSelected); selectedIds = emptySet() },
-                onDelete = { onDeleteSelected(visibleSelected); selectedIds = emptySet() },
-                onAddToAlbum = { onAddSelectedToAlbum(visibleSelected); selectedIds = emptySet() },
-                onMoveToVault = { onMoveSelectedToVault(visibleSelected); selectedIds = emptySet() },
+                onShare = { if (visibleSelected.isNotEmpty()) onShareSelected(visibleSelected) },
+                onFavorite = { if (visibleSelected.isNotEmpty()) { onFavoriteSelected(visibleSelected); selectedIds = emptySet() } },
+                onDelete = { if (visibleSelected.isNotEmpty()) onDeleteSelected(visibleSelected) },
+                onAddToAlbum = { if (visibleSelected.isNotEmpty()) onAddSelectedToAlbum(visibleSelected) },
+                onMoveToVault = { if (visibleSelected.isNotEmpty()) onMoveSelectedToVault(visibleSelected) },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomContentPadding + navBottom),
             )
         }

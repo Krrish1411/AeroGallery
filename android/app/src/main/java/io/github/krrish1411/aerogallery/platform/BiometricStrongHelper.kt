@@ -70,12 +70,24 @@ object BiometricStrongHelper {
         }
     }.getOrNull()
 
+    private fun clearInvalidatedKeyAndWrap(context: Context) {
+        runCatching {
+            val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            if (ks.containsAlias(KEY_ALIAS)) ks.deleteEntry(KEY_ALIAS)
+        }
+        bioWrapFile(context).delete()
+        File(context.filesDir, ".avlt/bio.wrap.bak").delete()
+    }
+
     fun getEncryptCipher(context: Context): Cipher? = try {
         val key = ensureHardwareKeyExists() ?: return null
         Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }
     } catch (_: KeyPermanentlyInvalidatedException) {
-        bioWrapFile(context).delete()
-        null
+        clearInvalidatedKeyAndWrap(context)
+        runCatching {
+            val freshKey = ensureHardwareKeyExists() ?: return null
+            Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, freshKey) }
+        }.getOrNull()
     } catch (_: Exception) {
         null
     }
@@ -87,7 +99,7 @@ object BiometricStrongHelper {
             init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
         }
     } catch (_: KeyPermanentlyInvalidatedException) {
-        bioWrapFile(context).delete()
+        clearInvalidatedKeyAndWrap(context)
         null
     } catch (_: Exception) {
         null
@@ -100,7 +112,16 @@ object BiometricStrongHelper {
             .put("ct", Base64.encodeToString(wrapped, Base64.NO_WRAP))
         val target = bioWrapFile(context)
         target.parentFile?.mkdirs()
-        VaultStorageHelpers.atomicWriteText(target, obj.toString())
+        val tmp = File(target.parentFile, "bio.wrap.tmp")
+        tmp.outputStream().use { out ->
+            out.write(obj.toString().toByteArray(Charsets.UTF_8))
+            out.flush()
+            out.fd.sync()
+        }
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
         true
     }.getOrDefault(false)
 

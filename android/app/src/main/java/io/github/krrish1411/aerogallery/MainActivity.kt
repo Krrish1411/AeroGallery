@@ -1,5 +1,7 @@
 package io.github.krrish1411.aerogallery
 
+import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -11,16 +13,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -31,6 +25,7 @@ import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.MediaStoreObserver
 import io.github.krrish1411.aerogallery.data.VirtualAlbumEntity
 import io.github.krrish1411.aerogallery.platform.BiometricStrongHelper
+import io.github.krrish1411.aerogallery.platform.IntentBridge
 import io.github.krrish1411.aerogallery.platform.VaultLockGuard
 import io.github.krrish1411.aerogallery.ui.components.AeroTab
 import io.github.krrish1411.aerogallery.ui.editor.EditorPhotoPickerSheet
@@ -51,13 +46,26 @@ import java.io.File
 class MainActivity : FragmentActivity() {
     val vaultAutoLockTick = MutableStateFlow(0)
     val mediaRefreshTick = MutableStateFlow(0)
+    val incomingAction = MutableStateFlow<IntentBridge.IncomingAction>(IntentBridge.IncomingAction.None)
     private var backgroundLockJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        incomingAction.value = IntentBridge.parse(this, intent)
         val app = application as AeroGalleryApp
-        setContent { AeroGalleryRoot(app, vaultAutoLockTick, mediaRefreshTick) }
+        setContent {
+            AeroGalleryRoot(app, vaultAutoLockTick, mediaRefreshTick, incomingAction) { item ->
+                setResult(Activity.RESULT_OK, Intent().setData(item.contentUri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                finish()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        incomingAction.value = IntentBridge.parse(this, intent)
     }
 
     override fun onPause() {
@@ -93,6 +101,8 @@ private fun AeroGalleryRoot(
     app: AeroGalleryApp,
     vaultAutoLockTick: MutableStateFlow<Int>,
     mediaRefreshTick: MutableStateFlow<Int>,
+    incomingActionFlow: MutableStateFlow<IntentBridge.IncomingAction>,
+    onPickResult: (MediaItem) -> Unit,
 ) {
     val settingsOrNull by app.preferences.settings.collectAsState(initial = null)
     val settings = settingsOrNull ?: run {
@@ -116,7 +126,8 @@ private fun AeroGalleryRoot(
     var isInitialLoading by remember { mutableStateOf(true) }
     var initialLoadStarted by remember { mutableStateOf(false) }
     var viewerStartItem by remember { mutableStateOf<MediaItem?>(null) }
-    var viewerFilteredList by remember { mutableStateOf<List<MediaItem>?>(null) }
+    var viewerFilteredIds by remember { mutableStateOf<List<Long>?>(null) }
+    var isPickerMode by remember { mutableStateOf(false) }
     var editorTarget by remember { mutableStateOf<MediaItem?>(null) }
     var showEditorPicker by remember { mutableStateOf(false) }
     var playerTarget by remember { mutableStateOf<MediaItem?>(null) }
@@ -129,6 +140,14 @@ private fun AeroGalleryRoot(
     var pendingVaultImports by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     val autoLockSignal by vaultAutoLockTick.collectAsState()
     val resumeRefreshSignal by mediaRefreshTick.collectAsState()
+    val pendingAction by incomingActionFlow.collectAsState()
+    LaunchedEffect(pendingAction) {
+        when (val action = pendingAction) {
+            is IntentBridge.IncomingAction.ViewItem -> { viewerStartItem = action.item; viewerFilteredIds = null; incomingActionFlow.value = IntentBridge.IncomingAction.None }
+            IntentBridge.IncomingAction.PickMedia -> { isPickerMode = true; incomingActionFlow.value = IntentBridge.IncomingAction.None }
+            IntentBridge.IncomingAction.None -> Unit
+        }
+    }
 
     var refreshJob by remember { mutableStateOf<Job?>(null) }
     val refreshMedia: () -> Unit = {
@@ -157,10 +176,7 @@ private fun AeroGalleryRoot(
 
     LaunchedEffect(autoLockSignal) {
         if (autoLockSignal > 0 && vaultRoute?.startsWith("open") == true) {
-            pendingVaultImports = emptyList()
-            activeVaultKey?.fill(0)
-            activeVaultKey = null
-            vaultRoute = "gate"
+            pendingVaultImports = emptyList(); activeVaultKey?.fill(0); activeVaultKey = null; vaultRoute = "gate"
         }
     }
 
@@ -206,17 +222,9 @@ private fun AeroGalleryRoot(
     }
 
     AeroTheme(settings.themeMode, settings.accentPreset, settings.reducedMotion) {
-        val canHandleBack = infoTarget != null ||
-            shareTargets != null ||
-            showEditorPicker ||
-            playerTarget != null ||
-            editorTarget != null ||
-            viewerStartItem != null ||
-            activeToolRoute != null ||
-            vaultRoute != null ||
-            activeVirtualAlbum != null ||
-            activeFolder != null ||
-            activeTab != AeroTab.PHOTOS
+        val hasAnyOverlay = viewerStartItem != null || editorTarget != null || playerTarget != null ||
+            activeToolRoute != null || vaultRoute != null || !shareTargets.isNullOrEmpty() || infoTarget != null || showEditorPicker
+        val canHandleBack = hasAnyOverlay || activeVirtualAlbum != null || activeFolder != null || activeTab != AeroTab.PHOTOS
 
         BackHandler(enabled = canHandleBack) {
             when {
@@ -225,7 +233,7 @@ private fun AeroGalleryRoot(
                 showEditorPicker -> showEditorPicker = false
                 playerTarget != null -> playerTarget = null
                 editorTarget != null -> editorTarget = null
-                viewerStartItem != null -> { viewerStartItem = null; viewerFilteredList = null }
+                viewerStartItem != null -> { viewerStartItem = null; viewerFilteredIds = null }
                 activeToolRoute != null -> activeToolRoute = null
                 vaultRoute != null -> {
                     activeVaultKey?.fill(0)
@@ -267,8 +275,9 @@ private fun AeroGalleryRoot(
                     scope = scope,
                     snackbarHostState = snackbarHostState,
                     refreshMedia = refreshMedia,
-                    onOpenMedia = { item -> viewerStartItem = item; viewerFilteredList = null },
-                    onOpenMediaList = { item, list -> viewerFilteredList = list; viewerStartItem = item },
+                    onOpenMedia = { item -> if (isPickerMode) onPickResult(item) else { viewerStartItem = item; viewerFilteredIds = null } },
+                    onOpenMediaList = { item, list -> if (isPickerMode) onPickResult(item) else { viewerFilteredIds = list.map { it.id }; viewerStartItem = item } },
+                    hasAnyOverlay = hasAnyOverlay,
                     onShareSelected = { shareTargets = it },
                     onOpenRecycleBin = { activeToolRoute = "bin" },
                     onOpenLinkViewer = { activeToolRoute = "link" },
@@ -302,13 +311,14 @@ private fun AeroGalleryRoot(
                     onPendingVaultImportsConsumed = { pendingVaultImports = emptyList() },
                     activeToolRoute = activeToolRoute,
                     viewerStartItem = viewerStartItem,
-                    viewerFilteredList = viewerFilteredList,
+                    viewerFilteredIds = viewerFilteredIds,
                     editorTarget = editorTarget,
                     playerTarget = playerTarget,
                     onVaultRouteChange = { vaultRoute = it },
                     onVaultKeyChange = { activeVaultKey = it },
                     onToolRouteChange = { activeToolRoute = it },
-                    onViewerItemChange = { viewerStartItem = it; if (it == null) viewerFilteredList = null },
+                    onViewerItemChange = { viewerStartItem = it; if (it == null) viewerFilteredIds = null },
+                    onOptimisticToggleFavorite = { id -> mediaItems = mediaItems.map { if (it.id == id) it.copy(isFavorite = !it.isFavorite) else it } },
                     onEditorTargetChange = { editorTarget = it },
                     onPlayerTargetChange = { playerTarget = it },
                     onShowEditorPicker = { showEditorPicker = true },

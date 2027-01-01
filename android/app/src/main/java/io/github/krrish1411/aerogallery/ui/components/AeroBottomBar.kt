@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.ui.theme.Aero
@@ -103,12 +106,13 @@ fun AeroBottomBar(
                 val selected = currentRoute == tab.route
                 val tint by animateColorAsState(
                     targetValue = if (selected) colors.accent else colors.textSecondary,
-                    animationSpec = tween(AeroTokens.DurationMicro, easing = AeroTokens.EnterEasing),
+                    animationSpec = if (Aero.reducedMotion) tween(0) else tween(AeroTokens.DurationMicro, easing = AeroTokens.EnterEasing),
                     label = "tabTint",
                 )
+                val pillAlpha = if (colors.isDark) 0.14f else 0.10f
                 val pillColor by animateColorAsState(
-                    targetValue = if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent,
-                    animationSpec = tween(AeroTokens.DurationMicro, easing = AeroTokens.EnterEasing),
+                    targetValue = if (selected) colors.accent.copy(alpha = pillAlpha) else Color.Transparent,
+                    animationSpec = if (Aero.reducedMotion) tween(0) else tween(AeroTokens.DurationMicro, easing = AeroTokens.EnterEasing),
                     label = "tabPill",
                 )
 
@@ -118,9 +122,11 @@ fun AeroBottomBar(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(26.dp))
                         .background(pillColor)
+                        .semantics { this.selected = selected }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
+                            role = Role.Tab,
                         ) {
                             if (!selected) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -132,7 +138,7 @@ fun AeroBottomBar(
                 ) {
                     Icon(
                         imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
-                        contentDescription = tab.label,
+                        contentDescription = null,
                         tint = tint,
                         modifier = Modifier.size(21.dp),
                     )

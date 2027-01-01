@@ -54,6 +54,7 @@ import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -218,6 +219,7 @@ fun BatchJxlConverterScreen(
                 Button(
                     enabled = targets.isNotEmpty() && !processing,
                     onClick = {
+                        val oldJob = job
                         processing = true
                         cancelled = false
                         processedCount = 0
@@ -227,21 +229,29 @@ fun BatchJxlConverterScreen(
                         val quality = qualityPreset.quality
                         val trashOrig = moveOriginalsToBin
                         job = scope.launch(Dispatchers.IO) {
+                            oldJob?.cancelAndJoin()
                             var saved = 0L
                             var converted = 0
                             var failedCount = 0
                             val convertedOriginals = mutableListOf<MediaItem>()
+                            try {
                             batch.forEachIndexed { idx, item ->
                                 coroutineContext.ensureActive()
                                 val src = File(item.path)
                                 if (src.exists()) {
                                     try {
-                                        val bmp = ExifBitmapLoader.decodeOrientedBitmap(src.absolutePath, maxDimension = 4096)
+                                        val decoded = ExifBitmapLoader.decodeOrientedBitmap(src.absolutePath, maxDimension = 4096)
+                                        val bmp = if (decoded != null && maxOf(decoded.width, decoded.height) > 4096) {
+                                            val scale = 4096f / maxOf(decoded.width, decoded.height)
+                                            val tw = (decoded.width * scale).toInt().coerceAtLeast(1)
+                                            val th = (decoded.height * scale).toInt().coerceAtLeast(1)
+                                            Bitmap.createScaledBitmap(decoded, tw, th, true).also { if (it !== decoded) decoded.recycle() }
+                                        } else decoded
                                         if (bmp == null) {
                                             failedCount++
                                         } else {
                                             val outName = "${src.nameWithoutExtension}_aero_opt.webp"
-                                            val tempOut = File(context.cacheDir, outName)
+                                            val tempOut = File.createTempFile("aero_opt_", ".webp", context.cacheDir)
                                             try {
                                                 val format = if (quality >= 98) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
                                                 tempOut.outputStream().use { stream -> bmp.compress(format, quality, stream) }
@@ -291,7 +301,6 @@ fun BatchJxlConverterScreen(
                                 onTrashOriginals(convertedOriginals)
                             } else 0
                             withContext(Dispatchers.Main) {
-                                processing = false
                                 onComplete()
                                 val base = if (trashOrig) {
                                     "Saved ${formatBytes(saved)} across $converted file(s) ($trashedCount original(s) trashed)"
@@ -299,6 +308,9 @@ fun BatchJxlConverterScreen(
                                     "Created $converted WebP copies (originals kept)"
                                 }
                                 onNotify(if (failedCount > 0) "$base ($failedCount skipped)" else base)
+                            }
+                            } finally {
+                                withContext(Dispatchers.Main) { processing = false }
                             }
                         }
                     },

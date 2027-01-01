@@ -19,7 +19,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Backspace
@@ -88,80 +92,34 @@ fun VaultGateScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
-    val prefs = remember(context) { context.getSharedPreferences(LOCKOUT_PREFS, Context.MODE_PRIVATE) }
-    val bootCount = remember(context) { currentBootCount(context) }
-
     var enteredPin by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
     var showRecoveryDialog by remember { mutableStateOf(false) }
     var recoveryInput by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
-    var failedAttempts by remember { mutableIntStateOf(prefs.getInt(KEY_FAILED, 0)) }
-    var lockoutUntilElapsed by remember {
-        val savedBoot = prefs.getInt(KEY_BOOT_COUNT, -1)
-        val savedUntil = prefs.getLong(KEY_LOCK_UNTIL_ELAPSED, 0L)
-        val savedDuration = prefs.getLong(KEY_LOCK_DURATION_MS, 0L)
-        val resolved = if (savedDuration > 0L && (savedBoot != bootCount || savedUntil <= 0L)) {
-            // Re-arm remaining lockout from elapsedRealtime after reboot / clock tamper.
-            val rearmed = SystemClock.elapsedRealtime() + savedDuration
-            prefs.edit().putInt(KEY_BOOT_COUNT, bootCount).putLong(KEY_LOCK_UNTIL_ELAPSED, rearmed).apply()
-            rearmed
-        } else {
-            savedUntil
-        }
-        mutableLongStateOf(resolved)
-    }
     val hasBioEnrolled = remember { BiometricStrongHelper.hasWrappedBiometricKey(context) }
 
     DisposableEffect(Unit) {
         onDispose { BiometricStrongHelper.clearPendingAuth() }
     }
 
-    fun recordSuccess() {
-        failedAttempts = 0
-        lockoutUntilElapsed = 0L
-        prefs.edit()
-            .putInt(KEY_FAILED, 0)
-            .putLong(KEY_LOCK_UNTIL_ELAPSED, 0L)
-            .putLong(KEY_LOCK_DURATION_MS, 0L)
-            .putInt(KEY_BOOT_COUNT, bootCount)
-            .apply()
-    }
-
-    fun recordFailure(prefix: String) {
-        failedAttempts += 1
-        val delay = backoffMs(failedAttempts)
-        val until = if (delay > 0L) SystemClock.elapsedRealtime() + delay else 0L
-        lockoutUntilElapsed = until
-        prefs.edit()
-            .putInt(KEY_FAILED, failedAttempts)
-            .putLong(KEY_LOCK_UNTIL_ELAPSED, until)
-            .putLong(KEY_LOCK_DURATION_MS, delay)
-            .putInt(KEY_BOOT_COUNT, bootCount)
-            .apply()
-        errorText = if (delay > 0L) "$prefix. Locked for ${delay / 1000L}s." else prefix
-    }
-
-    fun remainingLockoutSec(): Long {
-        val remMs = lockoutUntilElapsed - SystemClock.elapsedRealtime()
-        return if (remMs > 0L) ((remMs + 999L) / 1000L).coerceAtLeast(1L) else 0L
-    }
-
     val trySecret: (String, Boolean) -> Unit = { secret, isRecovery ->
-        val waitSec = remainingLockoutSec()
+        val waitSec = VaultLockoutHelper.remainingLockoutSec(context)
         if (waitSec > 0L) {
             errorText = "Too many attempts. Wait ${waitSec}s."
-        } else if (!checking && secret.length >= 4) {
+        } else if (!checking && (isRecovery || secret.length >= 6)) {
             checking = true
             scope.launch {
                 val res = onSubmitSecret(secret)
                 checking = false
                 if (res != null) {
-                    recordSuccess()
+                    VaultLockoutHelper.clear(context)
                     enteredPin = ""
                     onUnlockSuccess(res.first, res.second)
                 } else {
-                    recordFailure(if (isRecovery) "Invalid recovery key" else "Incorrect PIN")
+                    val delay = VaultLockoutHelper.recordFailure(context)
+                    val prefix = if (isRecovery) "Invalid recovery key" else "Incorrect PIN"
+                    errorText = if (delay > 0L) "$prefix. Locked for ${delay / 1000L}s." else prefix
                     enteredPin = ""
                 }
             }
@@ -179,11 +137,18 @@ fun VaultGateScreen(
             Text("Aero Vault", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
         }
 
+        Column(
+            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
         Spacer(Modifier.height(24.dp))
         Text(if (checking) "Unlocking..." else "Enter Vault PIN", style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
         Spacer(Modifier.height(14.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.semantics { stateDescription = "${enteredPin.length} digits entered" },
+        ) {
             repeat(maxOf(6, enteredPin.length)) { idx ->
                 Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(if (idx < enteredPin.length) colors.accent else colors.borderHairline))
             }
@@ -226,7 +191,7 @@ fun VaultGateScreen(
                                 cipher = decryptCipher,
                                 onSuccess = { unlockedCipher ->
                                     val key = BiometricStrongHelper.unwrapBiometricKey(context, unlockedCipher)
-                                    if (key != null) { recordSuccess(); onUnlockSuccess(false, key) }
+                                    if (key != null) { VaultLockoutHelper.clear(context); onUnlockSuccess(false, key) }
                                     else errorText = "Biometric unwrap failed. Use PIN."
                                 },
                                 onUseVaultPin = {},
@@ -246,14 +211,14 @@ fun VaultGateScreen(
                 }
                 Box(
                     modifier = Modifier.size(68.dp).clip(CircleShape)
-                        .background(if (enteredPin.length >= 4) colors.accent else colors.bgSurfaceAlt)
-                        .clickable(enabled = enteredPin.length >= 4 && !checking) { trySecret(enteredPin, false) },
+                        .background(if (enteredPin.length >= 6) colors.accent else colors.bgSurfaceAlt)
+                        .clickable(enabled = enteredPin.length >= 6 && !checking) { trySecret(enteredPin, false) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Check,
                         contentDescription = "Unlock",
-                        tint = if (enteredPin.length >= 4) colors.onAccent else colors.textSecondary,
+                        tint = if (enteredPin.length >= 6) colors.onAccent else colors.textSecondary,
                         modifier = Modifier.size(28.dp),
                     )
                 }
@@ -265,6 +230,7 @@ fun VaultGateScreen(
             }
         }
         Spacer(Modifier.height(28.dp))
+        }
     }
 
     if (showRecoveryDialog) {

@@ -57,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import io.github.krrish1411.aerogallery.AeroGalleryApp
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.VaultEntry
 import io.github.krrish1411.aerogallery.data.VaultManifestResult
@@ -123,26 +124,36 @@ fun VaultMediaScreen(
         if (pendingImports.isNotEmpty() && isDecoySession) {
             onPendingImportsConsumed()
         } else if (pendingImports.isNotEmpty() && !isDecoySession) {
+            val app = context.applicationContext as AeroGalleryApp
+            val batch = pendingImports.toList()
             val batchKey = masterKey.copyOf()
-            val urisToDelete = mutableListOf<android.net.Uri>()
-            var imported = 0
-            try {
-                for (item in pendingImports) {
-                    if (vaultRepository.importMediaToVault(item.contentUri, item.displayName, batchKey, false) != null) {
-                        imported++
-                        if (item.contentUri.authority == MediaStore.AUTHORITY) urisToDelete.add(item.contentUri)
+            app.appScope.launch {
+                VaultLockGuard.beginIoLease()
+                val urisToDelete = mutableListOf<android.net.Uri>()
+                var imported = 0
+                try {
+                    for (item in batch) {
+                        if (vaultRepository.importMediaToVault(item.contentUri, item.displayName, batchKey, false) != null) {
+                            imported++
+                            if (item.contentUri.authority == MediaStore.AUTHORITY) urisToDelete.add(item.contentUri)
+                        }
+                    }
+                } finally {
+                    batchKey.fill(0)
+                    VaultLockGuard.endIoLease()
+                    onPendingImportsConsumed()
+                }
+                scope.launch {
+                    reloadEntries()
+                    onNotify("Encrypted $imported item(s) to Vault")
+                    if (urisToDelete.isNotEmpty()) {
+                        VaultLockGuard.markFilePickerOpened()
+                        runCatching {
+                            val pi = MediaStore.createDeleteRequest(context.contentResolver, urisToDelete)
+                            deleteOriginalLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                        }.onFailure { VaultLockGuard.markFilePickerClosed() }
                     }
                 }
-            } finally { batchKey.fill(0) }
-            onPendingImportsConsumed()
-            reloadEntries()
-            onNotify("Encrypted $imported item(s) to Vault")
-            if (urisToDelete.isNotEmpty()) {
-                VaultLockGuard.markFilePickerOpened()
-                runCatching {
-                    val pi = MediaStore.createDeleteRequest(context.contentResolver, urisToDelete)
-                    deleteOriginalLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
-                }.onFailure { VaultLockGuard.markFilePickerClosed() }
             }
         }
     }
@@ -307,26 +318,24 @@ fun VaultMediaScreen(
             vaultRepository = vaultRepository,
             masterKey = masterKey,
             onClose = { selectedEntry = null },
-            onExport = {
-                scope.launch {
-                    val k = masterKey.copyOf()
-                    val ok = try { vaultRepository.exportEntryToGallery(entry, k) } finally { k.fill(0) }
-                    onNotify(if (ok) "Exported ${entry.displayName} to gallery" else "Export failed")
-                }
+            onExportToGallery = { target ->
+                val k = masterKey.copyOf()
+                val ok = try { vaultRepository.exportEntryToGallery(target, k) } finally { k.fill(0) }
+                onNotify(if (ok) "Exported ${target.displayName} to gallery" else "Export failed")
+                ok
             },
-            onDelete = {
-                scope.launch {
-                    val k = masterKey.copyOf()
-                    val ok = try { vaultRepository.deleteEntry(entry, k, isDecoySession) } finally { k.fill(0) }
-                    if (ok) {
-                        ramThumbCache.remove(entry.uuid)
-                        selectedEntry = null
-                        reloadEntries()
-                        onNotify("Item securely deleted from Vault")
-                    } else {
-                        onNotify("Could not delete item")
-                    }
+            onDeleteEntry = { target ->
+                val k = masterKey.copyOf()
+                val ok = try { vaultRepository.deleteEntry(target, k, isDecoySession) } finally { k.fill(0) }
+                if (ok) {
+                    ramThumbCache.remove(target.uuid)
+                    selectedEntry = null
+                    reloadEntries()
+                    onNotify("Item securely deleted from Vault")
+                } else {
+                    onNotify("Could not delete item")
                 }
+                ok
             },
         )
     }

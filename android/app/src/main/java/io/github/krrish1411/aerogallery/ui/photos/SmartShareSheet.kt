@@ -259,9 +259,18 @@ private suspend fun launchShareIntent(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         } else {
+            val commonMime = when {
+                mimeTypes.all { it.startsWith("image/") } -> "image/*"
+                mimeTypes.all { it.startsWith("video/") } -> "video/*"
+                else -> "*/*"
+            }
+            val clip = android.content.ClipData.newUri(context.contentResolver, "Shared Media", uris.first()).apply {
+                for (i in 1 until uris.size) addItem(android.content.ClipData.Item(uris[i]))
+            }
             Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = "*/*"
+                type = commonMime
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                clipData = clip
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }

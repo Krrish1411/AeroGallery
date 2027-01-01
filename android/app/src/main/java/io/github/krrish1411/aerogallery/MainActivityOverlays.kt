@@ -52,13 +52,14 @@ fun MainActivityOverlays(
     onPendingVaultImportsConsumed: () -> Unit = {},
     activeToolRoute: String?,
     viewerStartItem: MediaItem?,
-    viewerFilteredList: List<MediaItem>? = null,
+    viewerFilteredIds: List<Long>? = null,
     editorTarget: MediaItem?,
     playerTarget: MediaItem?,
     onVaultRouteChange: (String?) -> Unit,
     onVaultKeyChange: (ByteArray?) -> Unit,
     onToolRouteChange: (String?) -> Unit,
     onViewerItemChange: (MediaItem?) -> Unit,
+    onOptimisticToggleFavorite: (Long) -> Unit = {},
     onEditorTargetChange: (MediaItem?) -> Unit,
     onPlayerTargetChange: (MediaItem?) -> Unit,
     onShowEditorPicker: () -> Unit,
@@ -84,10 +85,27 @@ fun MainActivityOverlays(
         onDispose { if (vaultActive) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
 
+    val viewerItems = when {
+        activeToolRoute != null && viewerStartItem != null -> listOf(viewerStartItem)
+        !viewerFilteredIds.isNullOrEmpty() -> {
+            val byId = mediaItems.associateBy { it.id }
+            viewerFilteredIds.mapNotNull { byId[it] }
+        }
+        else -> visiblePhotos
+    }
     val trashCoordinator = rememberOverlayTrashCoordinator(
         app = app,
         scope = scope,
-        onViewerDismiss = { onViewerItemChange(null) },
+        onViewerDismiss = {
+            val current = viewerStartItem
+            val remaining = if (current != null) viewerItems.filterNot { it.id == current.id } else emptyList()
+            if (remaining.isEmpty()) {
+                onViewerItemChange(null)
+            } else {
+                val curIdx = viewerItems.indexOfFirst { it.id == current?.id }.coerceAtLeast(0)
+                onViewerItemChange(remaining[curIdx.coerceAtMost(remaining.lastIndex)])
+            }
+        },
         onRefreshMedia = onRefreshMedia,
         onNotify = onNotify,
     )
@@ -101,13 +119,17 @@ fun MainActivityOverlays(
         when {
             vaultRoute == "setup" -> VaultSetupScreen(
                 onBack = { onVaultRouteChange(null) },
-                onSetupComplete = { pin, recoveryKey, decoyPin, onMasterKeyReady ->
+                onSetupComplete = { pin, recoveryKey, decoyPin, onMasterKeyReady, onSetupFailed ->
                     scope.launch {
-                        val mk = app.vaultRepository.createVault(pin, recoveryKey, decoyPin)
-                        onVaultKeyChange(mk)
-                        onVaultRouteChange("open_real")
-                        onMasterKeyReady?.invoke(mk.copyOf())
-                        onNotify("Encrypted Vault created")
+                        runCatching {
+                            val mk = app.vaultRepository.createVault(pin, recoveryKey, decoyPin)
+                            onVaultKeyChange(mk)
+                            onVaultRouteChange("open_real")
+                            onMasterKeyReady?.invoke(mk.copyOf())
+                            onNotify("Encrypted Vault created")
+                        }.onFailure { err ->
+                            onSetupFailed(err.message ?: "Vault setup failed")
+                        }
                     }
                 },
             )
@@ -167,11 +189,6 @@ fun MainActivityOverlays(
                 onPickAnotherPhoto = onShowEditorPicker,
             )
             viewerStartItem != null -> {
-                val viewerItems = when {
-                    activeToolRoute != null -> listOf(viewerStartItem)
-                    !viewerFilteredList.isNullOrEmpty() -> viewerFilteredList
-                    else -> visiblePhotos
-                }
                 val startIdx = viewerItems.indexOfFirst { it.id == viewerStartItem.id }.coerceAtLeast(0)
                 MediaViewerScreen(
                     items = viewerItems,
@@ -184,6 +201,7 @@ fun MainActivityOverlays(
                     onOpenVideo = { item -> onPlayerTargetChange(item) },
                     onOpenInfo = onOpenInfo,
                     onToggleFavorite = { item ->
+                        onOptimisticToggleFavorite(item.id)
                         scope.launch {
                             app.mediaRepository.toggleFavorite(item.id, item.isFavorite)
                             onRefreshMedia()
@@ -205,13 +223,12 @@ fun MainActivityOverlays(
                 onBack = { onToolRouteChange(null) },
                 onPreviewItem = { item -> if (item.isVideo) onPlayerTargetChange(item) else onViewerItemChange(item) },
                 onTrashExtras = { extras ->
-                    scope.launch {
-                        val trashed = trashCoordinator.trashOriginalsBatch(extras)
-                        if (trashed > 0) {
-                            onRefreshMedia()
-                            onNotify("Trashed $trashed duplicate(s)")
-                        }
+                    val trashed = trashCoordinator.trashOriginalsBatch(extras)
+                    if (trashed > 0) {
+                        onRefreshMedia()
+                        onNotify("Trashed $trashed duplicate(s)")
                     }
+                    trashed
                 },
             )
             activeToolRoute == "swipe" -> SmartSwipeCleanupScreen(

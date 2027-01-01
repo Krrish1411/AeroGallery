@@ -67,15 +67,20 @@ private enum class DateFilterTab(val label: String) {
 }
 
 private object ExifScanCache {
-    @Volatile var signature: Int = 0
+    @Volatile var hasCachedScan: Boolean = false
+    @Volatile var signature: Long = 0L
     @Volatile var results: List<DateFixCandidate> = emptyList()
 
-    fun computeSignature(media: List<MediaItem>): Int {
-        var xor = media.size
+    fun computeSignature(media: List<MediaItem>): Long {
+        var h = 1125899906842597L
         for (item in media) {
-            xor = xor xor ((item.id xor item.dateTakenSec).toInt())
+            h = 31L * h + item.id
+            h = 31L * h + item.dateTakenSec
+            h = 31L * h + item.dateModifiedSec
+            h = 31L * h + item.sizeBytes
+            h = 31L * h + item.displayName.hashCode()
         }
-        return xor
+        return h
     }
 }
 
@@ -115,7 +120,8 @@ fun ExifDateFixerScreen(
         pendingConsentIds = emptyList()
         pendingAlreadyFixedIds = emptyList()
         pendingOriginalTotal = 0
-        val retryBatch = candidates.filter { it.item.id in retryIds }
+        val sourcePool = candidates.ifEmpty { ExifScanCache.results }
+        val retryBatch = sourcePool.filter { it.item.id in retryIds }
         if (result.resultCode == Activity.RESULT_OK && retryBatch.isNotEmpty()) {
             fixing = true
             scope.launch {
@@ -146,7 +152,7 @@ fun ExifDateFixerScreen(
 
     LaunchedEffect(scanTrigger) {
         val sig = ExifScanCache.computeSignature(media)
-        if (scanTrigger == 0 && ExifScanCache.signature == sig && ExifScanCache.results.isNotEmpty()) {
+        if (scanTrigger == 0 && ExifScanCache.hasCachedScan && ExifScanCache.signature == sig) {
             candidates = ExifScanCache.results
             selectedIds = candidates.filter { it.issue == DateIssueKind.MISSING_EXIF }.map { it.item.id }.toSet()
             scanning = false
@@ -158,6 +164,7 @@ fun ExifDateFixerScreen(
             scanTotal = total
             currentName = name
         }
+        ExifScanCache.hasCachedScan = true
         ExifScanCache.signature = sig
         ExifScanCache.results = scanned
         candidates = scanned

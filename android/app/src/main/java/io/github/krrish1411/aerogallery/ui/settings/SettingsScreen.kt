@@ -188,13 +188,14 @@ fun SettingsScreen(
         }
 
         SectionCard("Storage & Cache") {
+            var sliderMb by remember(settings.cacheCapMb) { mutableStateOf(settings.cacheCapMb.toFloat()) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Hard Cache Cap: ${settings.cacheCapMb} MB",
+                    text = "Hard Cache Cap: ${sliderMb.toInt()} MB",
                     style = MaterialTheme.typography.labelLarge.tnum(),
                     color = colors.textPrimary,
                 )
@@ -205,8 +206,9 @@ fun SettingsScreen(
                 )
             }
             Slider(
-                value = settings.cacheCapMb.toFloat(),
-                onValueChange = { onCacheCapChange(it.toInt()) },
+                value = sliderMb,
+                onValueChange = { sliderMb = it },
+                onValueChangeFinished = { onCacheCapChange(sliderMb.toInt()) },
                 valueRange = 25f..500f,
                 steps = 18,
             )

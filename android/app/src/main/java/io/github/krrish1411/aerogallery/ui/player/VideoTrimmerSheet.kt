@@ -29,6 +29,7 @@ import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -51,17 +52,18 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import io.github.krrish1411.aerogallery.AeroGalleryApp
 import io.github.krrish1411.aerogallery.data.MediaItem
 import io.github.krrish1411.aerogallery.data.formatDuration
 import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
 import io.github.krrish1411.aerogallery.ui.theme.tnum
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Precision Cut Video Trim Sheet (Phase 4 Overhaul).
@@ -88,6 +90,16 @@ fun VideoTrimmerSheet(
     var exporting by remember { mutableStateOf(false) }
     var trimProgress by remember { mutableIntStateOf(0) }
     var activeTransformer by remember { mutableStateOf<Transformer?>(null) }
+    var activeTempFile by remember { mutableStateOf<File?>(null) }
+    val cancelled = remember(item.id) { AtomicBoolean(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            cancelled.set(true)
+            runCatching { activeTransformer?.cancel() }
+            activeTempFile?.delete()
+        }
+    }
 
     LaunchedEffect(exporting, activeTransformer) {
         val transformer = activeTransformer ?: return@LaunchedEffect
@@ -151,8 +163,11 @@ fun VideoTrimmerSheet(
                     Text("Trimming... $trimProgress%", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.textSecondary)
                     OutlinedButton(
                         onClick = {
+                            cancelled.set(true)
                             activeTransformer?.cancel()
                             activeTransformer = null
+                            activeTempFile?.delete()
+                            activeTempFile = null
                             exporting = false
                             onResult("Trim cancelled")
                         },
@@ -165,12 +180,16 @@ fun VideoTrimmerSheet(
             Spacer(Modifier.height(4.dp))
 
             Button(
-                enabled = !exporting,
+                enabled = !exporting && (range.endInclusive - range.start >= 200f),
                 onClick = {
                     exporting = true
                     trimProgress = 0
-                    activeTransformer = exportTrimmedVideo(
+                    cancelled.set(false)
+                    val app = context.applicationContext as AeroGalleryApp
+                    val res = exportTrimmedVideo(
                         context = context,
+                        appScope = app.appScope,
+                        cancelled = cancelled,
                         sourcePath = item.path,
                         sourceUri = item.contentUri,
                         startMs = range.start.toLong(),
@@ -180,10 +199,13 @@ fun VideoTrimmerSheet(
                         onDone = { msg ->
                             exporting = false
                             activeTransformer = null
+                            activeTempFile = null
                             onResult(msg)
                             onDismiss()
                         },
                     )
+                    activeTransformer = res.first
+                    activeTempFile = res.second
                 },
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 shape = RoundedCornerShape(AeroTokens.RadiusPill),
@@ -198,6 +220,8 @@ fun VideoTrimmerSheet(
 @OptIn(UnstableApi::class)
 private fun exportTrimmedVideo(
     context: Context,
+    appScope: kotlinx.coroutines.CoroutineScope,
+    cancelled: AtomicBoolean,
     sourcePath: String,
     sourceUri: Uri,
     startMs: Long,
@@ -205,7 +229,7 @@ private fun exportTrimmedVideo(
     removeAudio: Boolean,
     fastKeyframeMode: Boolean,
     onDone: (String) -> Unit,
-): Transformer {
+): Pair<Transformer, File> {
     val srcFile = File(sourcePath)
     val displayName = "${srcFile.nameWithoutExtension}_trim_${System.currentTimeMillis()}.mp4"
     val tempOut = File(context.cacheDir, displayName)
@@ -230,16 +254,18 @@ private fun exportTrimmedVideo(
     val transformer = builder
         .addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                CoroutineScope(Dispatchers.IO).launch {
+                appScope.launch {
+                    if (cancelled.get()) { tempOut.delete(); return@launch }
                     val realDurationMs = readVideoDurationMs(tempOut.absolutePath)
-                    val savedUri = ScopedMediaWriter.insertVideo(
+                    val savedUri = if (!cancelled.get()) ScopedMediaWriter.insertVideo(
                         context = context,
                         displayName = displayName,
                         mimeType = "video/mp4",
                         durationMs = realDurationMs,
-                    ) { out -> tempOut.inputStream().use { it.copyTo(out) } }
+                    ) { out -> tempOut.inputStream().use { it.copyTo(out) } } else null
                     tempOut.delete()
                     launch(Dispatchers.Main) {
+                        if (cancelled.get()) return@launch
                         if (savedUri != null) {
                             onDone("Saved ${formatDuration(realDurationMs)} clip: $displayName")
                         } else {
@@ -251,7 +277,7 @@ private fun exportTrimmedVideo(
 
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                 tempOut.delete()
-                Handler(Looper.getMainLooper()).post { onDone("Could not trim this video format") }
+                if (!cancelled.get()) Handler(Looper.getMainLooper()).post { onDone("Could not trim this video format") }
             }
         })
         .build()
@@ -259,10 +285,10 @@ private fun exportTrimmedVideo(
     runCatching { transformer.start(edited, tempOut.absolutePath) }
         .onFailure {
             tempOut.delete()
-            Handler(Looper.getMainLooper()).post { onDone("Could not trim this video format") }
+            if (!cancelled.get()) Handler(Looper.getMainLooper()).post { onDone("Could not trim this video format") }
         }
 
-    return transformer
+    return transformer to tempOut
 }
 
 private fun readVideoDurationMs(path: String): Long = runCatching {

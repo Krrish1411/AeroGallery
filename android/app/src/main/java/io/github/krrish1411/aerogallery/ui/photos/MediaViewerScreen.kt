@@ -184,46 +184,15 @@ fun MediaViewerScreen(
                         Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = Color.White)
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Clean Share (No EXIF)") },
-                            onClick = {
-                                menuExpanded = false
-                                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                    val src = java.io.File(currentItem.path)
-                                    val app = context.applicationContext as AeroGalleryApp
-                                    val cleanDir = app.cacheManager.getShareTempDir()
-                                    val ext = when (src.extension.lowercase()) {
-                                        "png" -> "png"
-                                        "webp" -> "webp"
-                                        else -> "jpg"
-                                    }
-                                    val mime = when (ext) {
-                                        "png" -> "image/png"
-                                        "webp" -> "image/webp"
-                                        else -> "image/jpeg"
-                                    }
-                                    val cleanOut = java.io.File(cleanDir, "share_${java.util.UUID.randomUUID().toString().take(8)}.$ext")
-                                    val ok = io.github.krrish1411.aerogallery.bridge.AeroRustBridge.stripExifToFile(src, cleanOut)
-                                    launch(kotlinx.coroutines.Dispatchers.Main) {
-                                        if (ok) {
-                                            val uri = androidx.core.content.FileProvider.getUriForFile(
-                                                context,
-                                                "${context.packageName}.fileprovider",
-                                                cleanOut,
-                                            )
-                                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                                type = mime
-                                                putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                            context.startActivity(android.content.Intent.createChooser(shareIntent, "Clean Share (No EXIF)"))
-                                        } else {
-                                            onNotify("Could not strip EXIF for this file")
-                                        }
-                                    }
-                                }
-                            },
-                        )
+                        if (!currentItem.isVideo) {
+                            DropdownMenuItem(
+                                text = { Text("Clean Share (No EXIF)") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onShare(currentItem)
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Open in External Editor") },
                             onClick = {

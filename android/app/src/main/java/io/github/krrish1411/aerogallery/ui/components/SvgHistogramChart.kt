@@ -39,6 +39,7 @@ fun SvgHistogramChart(
     modifier: Modifier = Modifier,
 ) {
     val colors = Aero.colors
+    val greenColor = if (colors.isDark) AeroTokens.HistogramGreen else Color(0xFF15803D)
 
     Column(
         modifier = modifier
@@ -60,7 +61,7 @@ fun SvgHistogramChart(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ChannelLegendDot("R", AeroTokens.HistogramRed)
-                ChannelLegendDot("G", AeroTokens.HistogramGreen)
+                ChannelLegendDot("G", greenColor)
                 ChannelLegendDot("B", AeroTokens.HistogramBlue)
                 ChannelLegendDot("L", colors.textSecondary)
             }
@@ -126,7 +127,7 @@ fun SvgHistogramChart(
 
                     drawChannel(histogram.luminance, colors.textSecondary.copy(alpha = 0.7f), 0.14f)
                     drawChannel(histogram.red, AeroTokens.HistogramRed, 0.12f)
-                    drawChannel(histogram.green, AeroTokens.HistogramGreen, 0.12f)
+                    drawChannel(histogram.green, greenColor, 0.12f)
                     drawChannel(histogram.blue, AeroTokens.HistogramBlue, 0.12f)
                 }
             }

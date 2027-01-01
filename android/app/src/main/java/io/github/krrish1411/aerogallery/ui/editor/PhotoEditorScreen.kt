@@ -6,16 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -29,18 +20,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -97,6 +79,7 @@ fun PhotoEditorScreen(
     var previewFrame by remember(item.id) { mutableStateOf<PreviewFrame?>(null) }
     var metadata by remember(item.id) { mutableStateOf<ParsedMediaMetadata?>(null) }
     var customCubeLut by remember(item.id) { mutableStateOf<CubeLutData?>(null) }
+    var savedLutPath by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
     var histogram by remember(item.id) { mutableStateOf<RgbHistogram?>(null) }
     var showHistogram by rememberSaveable(item.id) { mutableStateOf(false) }
     var showOriginal by remember(item.id) { mutableStateOf(false) }
@@ -119,11 +102,12 @@ fun PhotoEditorScreen(
     var blurModeActive by rememberSaveable(item.id) { mutableStateOf(false) }
 
     val hasUnsavedEdits = undoStack.isNotEmpty() || markupItems.isNotEmpty() ||
-        privacyStrokes.isNotEmpty() || selectedCropAspect != CropAspect.ORIGINAL
+        privacyStrokes.isNotEmpty() || selectedCropAspect != CropAspect.ORIGINAL ||
+        editState != EditState() || customCubeLut != null
     val requestExit: () -> Unit = {
         if (hasUnsavedEdits) { pendingDiscardAction = onBack; showDiscardDialog = true } else onBack()
-    }
-    BackHandler(enabled = hasUnsavedEdits) { pendingDiscardAction = onBack; showDiscardDialog = true }
+    }    BackHandler(enabled = saving) {}
+    BackHandler(enabled = hasUnsavedEdits && !saving) { pendingDiscardAction = onBack; showDiscardDialog = true }
 
     val currentSnapshot: () -> EditorHistorySnapshot = {
         EditorHistorySnapshot(editState, selectedCropAspect, customCubeLut, privacyStrokes.toList(), markupItems.toList())
@@ -144,19 +128,21 @@ fun PhotoEditorScreen(
         lutCatalog = withContext(Dispatchers.IO) { CubeLutParser.loadCatalog(context) }
     }
 
+    LaunchedEffect(savedLutPath) {
+        if (savedLutPath != null && customCubeLut == null) {
+            customCubeLut = withContext(Dispatchers.IO) { EditorGeometryHelpers.loadCachedCubeLut(savedLutPath) }
+        }
+    }
+
     val cubePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                val parsed = withContext(Dispatchers.IO) {
-                    runCatching { context.contentResolver.openInputStream(uri)?.use { CubeLutParser.parseCube(it) } }.getOrNull()
-                }
-                if (parsed != null) {
+                val res = withContext(Dispatchers.IO) { EditorGeometryHelpers.importAndCacheCubeLut(context, uri, item.id) }
+                if (res != null) {
                     pushUndoSnapshot(currentSnapshot())
-                    customCubeLut = parsed
-                    onNotify("Applied LUT: ${parsed.title}")
-                } else {
-                    onNotify("Invalid .cube LUT file")
-                }
+                    savedLutPath = res.first; customCubeLut = res.second
+                    onNotify("Applied LUT: ${res.second.title}")
+                } else onNotify("Invalid .cube LUT file")
             }
         }
     }
@@ -291,6 +277,9 @@ fun PhotoEditorScreen(
                 if (aspect != selectedCropAspect) {
                     pushUndoSnapshot(currentSnapshot())
                     selectedCropAspect = aspect
+                    if (aspect != CropAspect.ORIGINAL && (privacyStrokes.isNotEmpty() || markupItems.isNotEmpty())) {
+                        privacyStrokes.clear(); markupItems.clear(); savedStrokesJson = ""; savedMarkupJson = ""; strokeRevision++
+                    }
                 }
             },
             onAddPrivacyBlur = {
@@ -305,7 +294,21 @@ fun PhotoEditorScreen(
                 strokeRevision++; blurModeActive = false; onNotify("Overlays cleared")
             },
             onCategoryChange = { category = it },
-            onStatePreviewChange = { editState = it },
+            onStatePreviewChange = { next ->
+                val mapFn: ((Float, Float) -> Pair<Float, Float>)? = when {
+                    next.rotationDegrees != editState.rotationDegrees -> EditorGeometryHelpers::rotateCw90
+                    next.flipHorizontal != editState.flipHorizontal -> EditorGeometryHelpers::flipHorizontal
+                    next.flipVertical != editState.flipVertical -> EditorGeometryHelpers::flipVertical
+                    else -> null
+                }
+                if (mapFn != null && (privacyStrokes.isNotEmpty() || markupItems.isNotEmpty())) {
+                    pushUndoSnapshot(currentSnapshot())
+                    val s = EditorGeometryHelpers.transformStrokes(privacyStrokes, mapFn); privacyStrokes.clear(); privacyStrokes.addAll(s)
+                    val m = EditorGeometryHelpers.transformMarkups(markupItems, mapFn); markupItems.clear(); markupItems.addAll(m)
+                    savedStrokesJson = encodePrivacyStrokes(privacyStrokes); savedMarkupJson = encodeMarkupItems(markupItems); strokeRevision++
+                }
+                editState = next
+            },
             onStateCommit = { snapshot -> pushUndoSnapshot(currentSnapshot().copy(editState = snapshot)) },
             onImportCubeClick = { cubePicker.launch(arrayOf("*/*")) },
             onCopyRecipe = { EditRecipeClipboard.copy(context, editState); onNotify("Edit recipe copied") },

@@ -32,7 +32,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,22 +67,17 @@ fun VaultViewerOverlay(
     vaultRepository: VaultRepository,
     masterKey: ByteArray,
     onClose: () -> Unit,
-    onExport: () -> Unit,
-    onDelete: () -> Unit,
+    onExportToGallery: suspend (VaultEntry) -> Boolean,
+    onDeleteEntry: suspend (VaultEntry) -> Boolean,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var preview by remember(entry.uuid) { mutableStateOf<Bitmap?>(null) }
     var previewLoadFailed by remember(entry.uuid) { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var actionInFlight by remember(entry.uuid) { mutableStateOf(false) }
-
-    LaunchedEffect(actionInFlight) {
-        if (actionInFlight) {
-            kotlinx.coroutines.delay(1200L)
-            actionInFlight = false
-        }
-    }
+    var isExporting by remember(entry.uuid) { mutableStateOf(false) }
+    var isDeleting by remember(entry.uuid) { mutableStateOf(false) }
 
     LaunchedEffect(entry.uuid) {
         if (!entry.isVideo) {
@@ -179,8 +176,13 @@ fun VaultViewerOverlay(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
-                enabled = !actionInFlight,
-                onClick = { actionInFlight = true; onExport() },
+                enabled = !isExporting && !isDeleting,
+                onClick = {
+                    isExporting = true
+                    scope.launch {
+                        try { onExportToGallery(entry) } finally { isExporting = false }
+                    }
+                },
             ) {
                 Icon(Icons.Outlined.Download, contentDescription = "Export to Gallery", tint = Color.White)
             }
@@ -188,7 +190,7 @@ fun VaultViewerOverlay(
                 Icon(Icons.Outlined.Info, contentDescription = "Info", tint = Color.White)
             }
             IconButton(
-                enabled = !actionInFlight,
+                enabled = !isExporting && !isDeleting,
                 onClick = { showDeleteConfirm = true },
             ) {
                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = AeroTokens.ViewerDanger)
@@ -203,10 +205,13 @@ fun VaultViewerOverlay(
             text = { Text("Permanently erase \"${entry.displayName}\"? This cannot be undone.") },
             confirmButton = {
                 TextButton(
+                    enabled = !isDeleting,
                     onClick = {
                         showDeleteConfirm = false
-                        actionInFlight = true
-                        onDelete()
+                        isDeleting = true
+                        scope.launch {
+                            try { onDeleteEntry(entry) } finally { isDeleting = false }
+                        }
                     },
                 ) { Text("Delete", color = AeroTokens.ViewerDanger) }
             },
