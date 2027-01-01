@@ -106,7 +106,8 @@ fun PhotoEditorScreen(
         editState != EditState() || customCubeLut != null
     val requestExit: () -> Unit = {
         if (hasUnsavedEdits) { pendingDiscardAction = onBack; showDiscardDialog = true } else onBack()
-    }    BackHandler(enabled = saving) {}
+    }
+    BackHandler(enabled = saving) {}
     BackHandler(enabled = hasUnsavedEdits && !saving) { pendingDiscardAction = onBack; showDiscardDialog = true }
 
     val currentSnapshot: () -> EditorHistorySnapshot = {
@@ -298,7 +299,6 @@ fun PhotoEditorScreen(
                 val mapFn: ((Float, Float) -> Pair<Float, Float>)? = when {
                     next.rotationDegrees != editState.rotationDegrees -> EditorGeometryHelpers::rotateCw90
                     next.flipHorizontal != editState.flipHorizontal -> EditorGeometryHelpers::flipHorizontal
-                    next.flipVertical != editState.flipVertical -> EditorGeometryHelpers::flipVertical
                     else -> null
                 }
                 if (mapFn != null && (privacyStrokes.isNotEmpty() || markupItems.isNotEmpty())) {
