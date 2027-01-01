@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "favorites")
@@ -68,7 +69,16 @@ interface AeroDao {
     suspend fun insertVirtualAlbum(album: VirtualAlbumEntity): Long
 
     @Query("DELETE FROM virtual_albums WHERE id = :albumId")
-    suspend fun deleteVirtualAlbum(albumId: Long)
+    suspend fun deleteVirtualAlbumRow(albumId: Long)
+
+    @Query("DELETE FROM virtual_album_items WHERE albumId = :albumId")
+    suspend fun deleteVirtualAlbumItems(albumId: Long)
+
+    @Transaction
+    suspend fun deleteVirtualAlbum(albumId: Long) {
+        deleteVirtualAlbumItems(albumId)
+        deleteVirtualAlbumRow(albumId)
+    }
 
     @Query("UPDATE virtual_albums SET name = :newName WHERE id = :albumId")
     suspend fun renameVirtualAlbum(albumId: Long, newName: String)

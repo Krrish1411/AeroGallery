@@ -277,8 +277,18 @@ fun RecycleBinScreen(
             HoldToConfirmButton(
                 label = "Hold to Empty Bin",
                 icon = Icons.Outlined.DeleteForever,
-                onConfirmed = onEmptyAll,
-                enabled = items.isNotEmpty(),
+                onConfirmed = {
+                    if (items.isNotEmpty()) onEmptyAll()
+                    if (systemTrashed.isNotEmpty()) {
+                        SystemTrashHelper.createPermanentDeleteIntentSender(
+                            context,
+                            systemTrashed.map { it.contentUri },
+                        )?.let {
+                            systemTrashActionLauncher.launch(IntentSenderRequest.Builder(it).build())
+                        }
+                    }
+                },
+                enabled = items.isNotEmpty() || systemTrashed.isNotEmpty(),
             )
         }
     }

@@ -93,7 +93,7 @@ internal fun Modifier.gridPinchZoom(
                 val zoom = event.calculateZoom()
                 if (zoom != 1f) {
                     zoomAccumulator *= zoom
-                    if (zoomAccumulator > 1.28f && gridColumns > 3) {
+                    if (zoomAccumulator > 1.28f && gridColumns > 2) {
                         onStepColumns(gridColumns - 1)
                         zoomAccumulator = 1f
                     } else if (zoomAccumulator < 0.78f && gridColumns < 5) {

@@ -96,18 +96,28 @@ internal fun rememberOverlayTrashCoordinator(
 
     val trashSingleItem: (MediaItem) -> Unit = { item ->
         scope.launch {
-            val moved = app.mediaRepository.moveToRecycleBin(item)
-            if (moved) {
-                onViewerDismiss()
-                onRefreshMedia()
-                onNotify("Moved to Recycle Bin")
-            } else {
-                val sender = app.mediaRepository.createTrashRequest(listOf(item))
-                if (sender != null) {
-                    pendingViewerDismiss = true
-                    trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+            trashMutex.withLock {
+                val moved = app.mediaRepository.moveToRecycleBin(item)
+                if (moved) {
+                    app.cacheManager.evictThumb(app, item.id, item.dateModifiedSec)
+                    onViewerDismiss()
+                    onRefreshMedia()
+                    onNotify("Moved to Recycle Bin")
                 } else {
-                    onNotify("Could not move item to Recycle Bin")
+                    withContext(Dispatchers.Main) {
+                        val sender = app.mediaRepository.createTrashRequest(listOf(item))
+                        if (sender != null) {
+                            pendingViewerDismiss = true
+                            runCatching {
+                                trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                            }.onFailure {
+                                pendingViewerDismiss = false
+                                onNotify("Could not open system Trash confirmation")
+                            }
+                        } else {
+                            onNotify("Could not move item to Recycle Bin")
+                        }
+                    }
                 }
             }
         }

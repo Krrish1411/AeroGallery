@@ -248,9 +248,13 @@ fun MainActivityOverlays(
                 onBack = { onToolRouteChange(null) },
                 onRestore = { entry ->
                     scope.launch {
-                        app.mediaRepository.restoreFromBin(entry)
-                        onRefreshMedia()
-                        onNotify("Restored ${entry.displayName}")
+                        val ok = app.mediaRepository.restoreFromBin(entry)
+                        if (ok) {
+                            onRefreshMedia()
+                            onNotify("Restored ${entry.displayName}")
+                        } else {
+                            onNotify("Could not restore ${entry.displayName}")
+                        }
                     }
                 },
                 onEmptyAll = {

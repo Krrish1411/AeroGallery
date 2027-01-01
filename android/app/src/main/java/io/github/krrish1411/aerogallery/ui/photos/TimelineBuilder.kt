@@ -95,7 +95,8 @@ fun buildTimelineSnapshot(
         }
         val passesQuery = q.isEmpty() ||
             item.displayName.contains(q, ignoreCase = true) ||
-            item.bucketName.contains(q, ignoreCase = true)
+            item.bucketName.contains(q, ignoreCase = true) ||
+            item.monthYearKey.contains(q, ignoreCase = true)
         passesFilter && passesQuery
     }
 

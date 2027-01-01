@@ -245,11 +245,11 @@ class MediaRepository(
             if (!binFile.exists() || binFile.length() <= 0L) {
                 return@withContext false
             }
+            val isVid = entry.mimeType.startsWith("video/", ignoreCase = true)
             val orig = File(entry.originalPath)
-            val ext = orig.extension.ifBlank { "jpg" }
+            val ext = orig.extension.ifBlank { if (isVid) "mp4" else "jpg" }
             val nameWithoutExt = orig.nameWithoutExtension.ifBlank { "restored_${System.currentTimeMillis()}" }
             val finalName = if (orig.exists()) "${nameWithoutExt}_restored_${System.currentTimeMillis()}.$ext" else orig.name
-            val isVid = entry.mimeType.startsWith("video/", ignoreCase = true)
             val defaultRel = if (isVid) "Movies/AeroGallery" else "Pictures/AeroGallery"
             val relPath = extractRelativeFolderPath(entry.originalPath) ?: defaultRel
             val restoredUri = if (isVid) {
@@ -279,14 +279,21 @@ class MediaRepository(
     }
 
     suspend fun purgeExpiredBinItems(autoPurgeDays: Int) = withContext(Dispatchers.IO) {
-        if (autoPurgeDays <= 0) return@withContext
-        val cutoffMs = System.currentTimeMillis() - autoPurgeDays * 86_400_000L
         val entries = dao.observeRecycleBin().first()
-        for (entry in entries) {
-            if (entry.trashedAtMs < cutoffMs) {
-                File(entry.binFilePath).delete()
-                dao.deleteBinItem(entry.id)
+        if (autoPurgeDays > 0) {
+            val cutoffMs = System.currentTimeMillis() - autoPurgeDays * 86_400_000L
+            for (entry in entries) {
+                if (entry.trashedAtMs < cutoffMs) {
+                    val f = File(entry.binFilePath)
+                    if (!f.exists() || f.delete()) {
+                        dao.deleteBinItem(entry.id)
+                    }
+                }
             }
+        }
+        val activePaths = entries.mapTo(HashSet()) { File(it.binFilePath).absolutePath }
+        binDir.listFiles()?.forEach { f ->
+            if (f.isFile && f.absolutePath !in activePaths) f.delete()
         }
     }
 

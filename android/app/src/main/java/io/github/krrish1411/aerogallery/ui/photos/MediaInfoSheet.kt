@@ -135,8 +135,9 @@ fun MediaInfoSheet(
                 }
             }
 
+            val resolvedSize = if (item.sizeBytes > 0L) item.sizeBytes else runCatching { java.io.File(item.path).length() }.getOrDefault(0L)
             InfoCard {
-                InfoRow("Size", "${formatBytes(item.sizeBytes)} (${item.sizeBytes} B)")
+                InfoRow("Size", "${formatBytes(resolvedSize)} ($resolvedSize B)")
                 if (item.width > 0 && item.height > 0) InfoRow("Resolution", "${item.width} x ${item.height}${mp?.let { " ($it)" } ?: ""}")
                 InfoRow("Format", if (item.isJxl) "JPEG XL (.jxl)" else item.mimeType.ifBlank { "Unknown" })
                 metadata.colorSpace?.let { InfoRow("Color Space", it) }
