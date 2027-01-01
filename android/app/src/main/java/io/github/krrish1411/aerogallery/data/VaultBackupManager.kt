@@ -18,8 +18,12 @@ import java.util.zip.ZipOutputStream
  */
 object VaultBackupManager {
 
-    private const val MAX_ENTRIES = 50_000
-    private const val MAX_TOTAL_BYTES = 2L * 1024L * 1024L * 1024L // 2 GB zip-bomb guard
+    sealed class VaultRestoreResult {
+        object Ok : VaultRestoreResult()
+        data class Error(val message: String) : VaultRestoreResult()
+    }
+
+    private const val MAX_ENTRIES = 500_000
 
     suspend fun exportEncryptedBackup(context: Context, destUri: Uri): Boolean = withContext(Dispatchers.IO) {
         val vaultRoot = File(context.filesDir, ".avlt")
@@ -29,40 +33,49 @@ object VaultBackupManager {
             val rootPath = vaultRoot.canonicalPath
             context.contentResolver.openOutputStream(destUri)?.use { rawOut ->
                 ZipOutputStream(rawOut).use { zip ->
-                    vaultRoot.walkTopDown()
-                        .filter { it.isFile }
-                        .forEach { file ->
-                            if (file.name.endsWith(".tmp") || file.name == "bio.wrap") return@forEach
-                            val rel = file.canonicalPath.removePrefix(rootPath).trimStart(File.separatorChar)
-                            if (rel.isNotEmpty()) {
-                                zip.putNextEntry(ZipEntry(rel.replace(File.separatorChar, '/')))
-                                FileInputStream(file).use { input -> input.copyTo(zip) }
-                                zip.closeEntry()
+                    VaultManifestOps.withManifestLock {
+                        vaultRoot.walkTopDown()
+                            .filter { it.isFile }
+                            .forEach { file ->
+                                if (file.name.endsWith(".tmp") || file.name == "bio.wrap") return@forEach
+                                val rel = file.canonicalPath.removePrefix(rootPath).trimStart(File.separatorChar)
+                                if (rel.isNotEmpty()) {
+                                    zip.putNextEntry(ZipEntry(rel.replace(File.separatorChar, '/')))
+                                    FileInputStream(file).use { input -> input.copyTo(zip) }
+                                    zip.closeEntry()
+                                }
                             }
-                        }
+                    }
                 }
             } ?: return@withContext false
             true
         }.getOrDefault(false)
     }
 
-    suspend fun restoreEncryptedBackup(context: Context, sourceUri: Uri): Boolean = withContext(Dispatchers.IO) {
+    suspend fun restoreEncryptedBackup(context: Context, sourceUri: Uri): Boolean =
+        restoreEncryptedBackupResult(context, sourceUri) is VaultRestoreResult.Ok
+
+    suspend fun restoreEncryptedBackupResult(context: Context, sourceUri: Uri): VaultRestoreResult = withContext(Dispatchers.IO) {
         val vaultRoot = File(context.filesDir, ".avlt")
         val stagingDir = File(context.filesDir, ".avlt.staging_${System.currentTimeMillis()}").apply { mkdirs() }
         val prevDir = File(context.filesDir, ".avlt.prev")
+        val maxAllowedBytes = (context.filesDir.usableSpace - 128L * 1024L * 1024L)
+            .coerceAtLeast(256L * 1024L * 1024L)
         try {
             val stagingCanonical = stagingDir.canonicalPath
             var entryCount = 0
             var totalBytes = 0L
             val copyBuf = ByteArray(16 * 1024)
 
-            context.contentResolver.openInputStream(sourceUri)?.use { rawIn ->
+            val opened = context.contentResolver.openInputStream(sourceUri)?.use { rawIn ->
                 ZipInputStream(rawIn).use { zip ->
                     var entry = zip.nextEntry
                     while (entry != null) {
                         if (!entry.isDirectory) {
                             entryCount++
-                            if (entryCount > MAX_ENTRIES) return@withContext false
+                            if (entryCount > MAX_ENTRIES) {
+                                return@withContext VaultRestoreResult.Error("Backup contains too many files")
+                            }
                             if (entry.name.endsWith(".tmp") || entry.name == "bio.wrap") {
                                 zip.closeEntry()
                                 entry = zip.nextEntry
@@ -70,7 +83,7 @@ object VaultBackupManager {
                             }
                             val outFile = File(stagingDir, entry.name)
                             if (!outFile.canonicalPath.startsWith(stagingCanonical + File.separator)) {
-                                return@withContext false
+                                return@withContext VaultRestoreResult.Error("Invalid archive path")
                             }
                             outFile.parentFile?.mkdirs()
                             FileOutputStream(outFile).use { out ->
@@ -78,7 +91,9 @@ object VaultBackupManager {
                                     val n = zip.read(copyBuf)
                                     if (n <= 0) break
                                     totalBytes += n
-                                    if (totalBytes > MAX_TOTAL_BYTES) return@withContext false
+                                    if (totalBytes > maxAllowedBytes) {
+                                        return@withContext VaultRestoreResult.Error("Not enough free storage to restore backup")
+                                    }
                                     out.write(copyBuf, 0, n)
                                 }
                                 out.flush()
@@ -89,25 +104,31 @@ object VaultBackupManager {
                         entry = zip.nextEntry
                     }
                 }
-            } ?: return@withContext false
+                true
+            } ?: false
 
-            if (!isValidStagedVault(stagingDir)) return@withContext false
+            if (!opened) return@withContext VaultRestoreResult.Error("Unable to open backup file")
+            if (!isValidStagedVault(stagingDir)) {
+                return@withContext VaultRestoreResult.Error("Invalid or corrupted .aerovault archive")
+            }
 
             val noMedia = File(stagingDir, ".nomedia")
             if (!noMedia.exists()) noMedia.createNewFile()
 
-            // Atomic directory swap with rollback on failure.
-            if (prevDir.exists()) prevDir.deleteRecursively()
-            if (vaultRoot.exists() && !vaultRoot.renameTo(prevDir)) return@withContext false
-            if (!stagingDir.renameTo(vaultRoot)) {
-                if (prevDir.exists()) prevDir.renameTo(vaultRoot)
-                return@withContext false
+            val swapped = VaultManifestOps.withManifestLock {
+                if (prevDir.exists()) prevDir.deleteRecursively()
+                if (vaultRoot.exists() && !vaultRoot.renameTo(prevDir)) return@withManifestLock false
+                if (!stagingDir.renameTo(vaultRoot)) {
+                    if (prevDir.exists()) prevDir.renameTo(vaultRoot)
+                    return@withManifestLock false
+                }
+                prevDir.deleteRecursively()
+                File(vaultRoot, "bio.wrap").delete()
+                true
             }
-            prevDir.deleteRecursively()
-            File(vaultRoot, "bio.wrap").delete()
-            true
+            if (swapped) VaultRestoreResult.Ok else VaultRestoreResult.Error("Failed to replace vault directory")
         } catch (_: Exception) {
-            false
+            VaultRestoreResult.Error("Invalid or corrupted .aerovault archive")
         } finally {
             stagingDir.deleteRecursively()
         }

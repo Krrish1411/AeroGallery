@@ -90,7 +90,18 @@ internal object VaultManifestOps {
         if (primaryParsed != null) return VaultManifestResult.Ok(primaryParsed)
 
         val backupParsed = if (backup.exists()) parseManifestFile(backup, masterKey, aad) else null
-        if (backupParsed != null) return VaultManifestResult.Ok(backupParsed)
+        if (backupParsed != null) {
+            // Auto-repair corrupt primary without overwriting the good backup file.
+            runCatching {
+                val repairTmp = File(vaultRoot, "${primary.name}.repair.tmp")
+                repairTmp.writeText(backup.readText())
+                if (!repairTmp.renameTo(primary)) {
+                    repairTmp.copyTo(primary, overwrite = true)
+                    repairTmp.delete()
+                }
+            }
+            return VaultManifestResult.Ok(backupParsed)
+        }
 
         return VaultManifestResult.Corrupt("Unable to decrypt or parse vault manifest")
     }

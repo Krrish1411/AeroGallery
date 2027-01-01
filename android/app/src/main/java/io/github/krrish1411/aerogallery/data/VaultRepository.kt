@@ -8,6 +8,8 @@ import android.util.Base64
 import io.github.krrish1411.aerogallery.bridge.VaultCryptoBridge
 import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,6 +42,12 @@ class VaultRepository(private val context: Context) {
     private val headerFile = File(vaultRoot, "vault.hdr")
     private val blobsDir = File(vaultRoot, "blobs").apply { mkdirs() }
     private val rng = SecureRandom()
+    private val previewDecryptSemaphore = Semaphore(2)
+
+    private class ZeroingByteArrayOutputStream(size: Int) : ByteArrayOutputStream(size) {
+        fun rawBuf(): ByteArray = buf
+        fun wipe() { buf.fill(0) }
+    }
 
     init {
         ensureNoMedia()
@@ -167,29 +175,31 @@ class VaultRepository(private val context: Context) {
         masterKey: ByteArray,
         maxDim: Int = 360,
     ): Bitmap? = withContext(Dispatchers.IO) {
-        if (entry.isVideo) return@withContext null
-        var plaintext: ByteArray? = null
-        try {
-            val encDir = File(blobsDir, entry.uuid)
-            val baseNonce = unb64(entry.nonceB64)
-            val out = ByteArrayOutputStream(entry.sizeBytes.toInt().coerceIn(0, MAX_RAM_PREVIEW_BYTES))
-            for (idx in 0 until entry.chunkCount) {
-                if (out.size() >= MAX_RAM_PREVIEW_BYTES) break
-                val dec = VaultCryptoBridge.decryptChunkAt(encDir.absolutePath, masterKey, baseNonce, entry.uuid, idx.toLong())
-                out.write(dec)
-                dec.fill(0)
+        if (entry.isVideo || entry.sizeBytes > MAX_RAM_PREVIEW_BYTES) return@withContext null
+        previewDecryptSemaphore.withPermit {
+            val out = ZeroingByteArrayOutputStream(entry.sizeBytes.toInt().coerceIn(0, MAX_RAM_PREVIEW_BYTES))
+            try {
+                val encDir = File(blobsDir, entry.uuid)
+                val baseNonce = unb64(entry.nonceB64)
+                for (idx in 0 until entry.chunkCount) {
+                    if (out.size() >= MAX_RAM_PREVIEW_BYTES) break
+                    val dec = VaultCryptoBridge.decryptChunkAt(encDir.absolutePath, masterKey, baseNonce, entry.uuid, idx.toLong())
+                    out.write(dec)
+                    dec.fill(0)
+                }
+                val buf = out.rawBuf()
+                val len = out.size()
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(buf, 0, len, bounds)
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDim) sample *= 2
+                val bmp = BitmapFactory.decodeByteArray(buf, 0, len, BitmapFactory.Options().apply { inSampleSize = sample })
+                if (bmp != null) VaultStorageHelpers.applyExifOrientation(bmp, buf) else null
+            } catch (_: Exception) {
+                null
+            } finally {
+                out.wipe()
             }
-            plaintext = out.toByteArray()
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(plaintext, 0, plaintext.size, bounds)
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDim) sample *= 2
-            val bmp = BitmapFactory.decodeByteArray(plaintext, 0, plaintext.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            if (bmp != null) VaultStorageHelpers.applyExifOrientation(bmp, plaintext) else null
-        } catch (_: Exception) {
-            null
-        } finally {
-            plaintext?.fill(0)
         }
     }
 

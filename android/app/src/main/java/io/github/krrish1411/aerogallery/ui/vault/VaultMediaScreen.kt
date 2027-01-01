@@ -120,7 +120,9 @@ fun VaultMediaScreen(
     LaunchedEffect(isDecoySession) { reloadEntries() }
 
     LaunchedEffect(pendingImports, isDecoySession) {
-        if (pendingImports.isNotEmpty() && !isDecoySession) {
+        if (pendingImports.isNotEmpty() && isDecoySession) {
+            onPendingImportsConsumed()
+        } else if (pendingImports.isNotEmpty() && !isDecoySession) {
             val batchKey = masterKey.copyOf()
             val urisToDelete = mutableListOf<android.net.Uri>()
             var imported = 0
@@ -231,7 +233,8 @@ fun VaultMediaScreen(
                     var thumb by remember(entry.uuid) { mutableStateOf(ramThumbCache.get(entry.uuid)) }
                     LaunchedEffect(entry.uuid) {
                         if (thumb == null && !entry.isVideo) {
-                            val bmp = vaultRepository.decryptThumbnailToRam(entry, masterKey)
+                            val k = masterKey.copyOf()
+                            val bmp = try { vaultRepository.decryptThumbnailToRam(entry, k) } finally { k.fill(0) }
                             if (bmp != null) { ramThumbCache.put(entry.uuid, bmp); thumb = bmp }
                         }
                     }
@@ -306,13 +309,15 @@ fun VaultMediaScreen(
             onClose = { selectedEntry = null },
             onExport = {
                 scope.launch {
-                    val ok = vaultRepository.exportEntryToGallery(entry, masterKey)
+                    val k = masterKey.copyOf()
+                    val ok = try { vaultRepository.exportEntryToGallery(entry, k) } finally { k.fill(0) }
                     onNotify(if (ok) "Exported ${entry.displayName} to gallery" else "Export failed")
                 }
             },
             onDelete = {
                 scope.launch {
-                    val ok = vaultRepository.deleteEntry(entry, masterKey, isDecoySession)
+                    val k = masterKey.copyOf()
+                    val ok = try { vaultRepository.deleteEntry(entry, k, isDecoySession) } finally { k.fill(0) }
                     if (ok) {
                         ramThumbCache.remove(entry.uuid)
                         selectedEntry = null

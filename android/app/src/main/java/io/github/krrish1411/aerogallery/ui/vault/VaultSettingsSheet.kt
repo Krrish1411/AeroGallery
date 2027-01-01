@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Fingerprint
@@ -78,18 +80,19 @@ fun VaultSettingsSheet(
         VaultLockGuard.markFilePickerClosed()
         if (uri != null) {
             scope.launch {
-                val ok = VaultBackupManager.restoreEncryptedBackup(context, uri)
-                if (ok) {
+                val res = VaultBackupManager.restoreEncryptedBackupResult(context, uri)
+                if (res is VaultBackupManager.VaultRestoreResult.Ok) {
                     onDismiss()
                     onVaultRestored()
                 } else {
-                    onNotify("Invalid backup archive")
+                    onNotify((res as VaultBackupManager.VaultRestoreResult.Error).message)
                 }
             }
         }
     }
     var showChangePin by remember { mutableStateOf(false) }
     var showWipeConfirm by remember { mutableStateOf(false) }
+    var showRestoreConfirm by remember { mutableStateOf(false) }
     var currentPin by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var wipePin by remember { mutableStateOf("") }
@@ -97,6 +100,24 @@ fun VaultSettingsSheet(
     var wipeBusy by remember { mutableStateOf(false) }
     val lockoutPrefs = remember(context) { context.getSharedPreferences("aero_vault_lockout", Context.MODE_PRIVATE) }
     val pinKeyboard = remember { KeyboardOptions(keyboardType = KeyboardType.NumberPassword) }
+    fun checkLockoutRemainingSec(): Long {
+        val now = SystemClock.elapsedRealtime()
+        val lockUntil = lockoutPrefs.getLong("lockout_until_elapsed_ms", 0L)
+        return if (now < lockUntil) ((lockUntil - now) / 1000L).coerceAtLeast(1L) else 0L
+    }
+    fun clearLockout() {
+        lockoutPrefs.edit().putInt("failed_attempts", 0).putLong("lockout_until_elapsed_ms", 0L).putLong("lockout_duration_ms", 0L).apply()
+    }
+    fun recordLockoutFailure(): Long {
+        val now = SystemClock.elapsedRealtime()
+        val attempts = lockoutPrefs.getInt("failed_attempts", 0) + 1
+        val penaltyMs = when { attempts >= 9 -> 900_000L; attempts >= 7 -> 300_000L; attempts >= 6 -> 60_000L; attempts >= 5 -> 15_000L; else -> 0L }
+        val boot = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
+        lockoutPrefs.edit().putInt("failed_attempts", attempts).putInt("boot_count", boot)
+            .putLong("lockout_duration_ms", penaltyMs)
+            .putLong("lockout_until_elapsed_ms", if (penaltyMs > 0L) now + penaltyMs else 0L).apply()
+        return penaltyMs
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -105,6 +126,7 @@ fun VaultSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -142,10 +164,7 @@ fun VaultSettingsSheet(
             ) { Text("Export Encrypted Backup (.aerovault)") }
 
             OutlinedButton(
-                onClick = {
-                    VaultLockGuard.markFilePickerOpened()
-                    restoreBackupLauncher.launch(arrayOf("*/*"))
-                },
+                onClick = { showRestoreConfirm = true },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Restore Encrypted Backup") }
 
@@ -189,13 +208,25 @@ fun VaultSettingsSheet(
                 TextButton(
                     enabled = !pinBusy,
                     onClick = {
+                        val remain = checkLockoutRemainingSec()
+                        if (remain > 0L) {
+                            onNotify("Too many attempts. Try again in ${remain}s")
+                            return@TextButton
+                        }
                         pinBusy = true
                         scope.launch {
                             try {
                                 val ok = vaultRepository.changePin(currentPin, newPin, isDecoySession)
+                                val newPinValid = newPin.length >= 6
                                 currentPin = ""; newPin = ""
-                                showChangePin = false
-                                onNotify(if (ok) "PIN updated" else "Current PIN invalid or new PIN < 6 digits")
+                                if (ok) {
+                                    clearLockout()
+                                    showChangePin = false
+                                    onNotify("PIN updated")
+                                } else {
+                                    val penaltyMs = if (newPinValid) recordLockoutFailure() else 0L
+                                    onNotify(if (penaltyMs > 0L) "Too many attempts. Locked for ${penaltyMs / 1000L}s" else "Current PIN invalid or new PIN < 6 digits")
+                                }
                             } finally {
                                 pinBusy = false
                             }
@@ -231,11 +262,9 @@ fun VaultSettingsSheet(
                 TextButton(
                     enabled = !wipeBusy,
                     onClick = {
-                        val now = SystemClock.elapsedRealtime()
-                        val lockUntil = lockoutPrefs.getLong("lockout_until_elapsed_ms", 0L)
-                        if (now < lockUntil) {
-                            val secs = ((lockUntil - now) / 1000L).coerceAtLeast(1L)
-                            onNotify("Too many attempts. Try again in ${secs}s")
+                        val remain = checkLockoutRemainingSec()
+                        if (remain > 0L) {
+                            onNotify("Too many attempts. Try again in ${remain}s")
                             return@TextButton
                         }
                         wipeBusy = true
@@ -245,18 +274,13 @@ fun VaultSettingsSheet(
                                 wipePin = ""
                                 if (res != null && res.first == isDecoySession) {
                                     res.second.fill(0)
-                                    lockoutPrefs.edit().putInt("failed_attempts", 0).putLong("lockout_until_elapsed_ms", 0L).putLong("lockout_duration_ms", 0L).apply()
+                                    clearLockout()
                                     showWipeConfirm = false
                                     onDismiss()
                                     onWipeConfirmed()
                                 } else {
                                     res?.second?.fill(0)
-                                    val attempts = lockoutPrefs.getInt("failed_attempts", 0) + 1
-                                    val penaltyMs = when { attempts >= 9 -> 900_000L; attempts >= 7 -> 300_000L; attempts >= 6 -> 60_000L; attempts >= 5 -> 15_000L; else -> 0L }
-                                    val boot = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1) }.getOrDefault(-1)
-                                    lockoutPrefs.edit().putInt("failed_attempts", attempts).putInt("boot_count", boot)
-                                        .putLong("lockout_duration_ms", penaltyMs)
-                                        .putLong("lockout_until_elapsed_ms", if (penaltyMs > 0L) now + penaltyMs else 0L).apply()
+                                    val penaltyMs = recordLockoutFailure()
                                     onNotify(if (penaltyMs > 0L) "Too many attempts. Locked for ${penaltyMs / 1000L}s" else "Incorrect PIN")
                                 }
                             } finally {
@@ -268,6 +292,25 @@ fun VaultSettingsSheet(
             },
             dismissButton = {
                 TextButton(enabled = !wipeBusy, onClick = { wipePin = ""; showWipeConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (showRestoreConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRestoreConfirm = false },
+            containerColor = colors.bgSurface,
+            title = { Text("Replace Current Vault?", color = colors.danger) },
+            text = { Text("Restoring a backup will permanently replace all files currently in this Vault.", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRestoreConfirm = false
+                    VaultLockGuard.markFilePickerOpened()
+                    restoreBackupLauncher.launch(arrayOf("*/*"))
+                }) { Text("Choose Backup", color = colors.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreConfirm = false }) { Text("Cancel") }
             },
         )
     }

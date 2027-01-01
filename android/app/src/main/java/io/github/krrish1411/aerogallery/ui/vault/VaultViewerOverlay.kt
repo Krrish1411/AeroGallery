@@ -70,6 +70,7 @@ fun VaultViewerOverlay(
 ) {
     val context = LocalContext.current
     var preview by remember(entry.uuid) { mutableStateOf<Bitmap?>(null) }
+    var previewLoadFailed by remember(entry.uuid) { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var actionInFlight by remember(entry.uuid) { mutableStateOf(false) }
@@ -83,7 +84,13 @@ fun VaultViewerOverlay(
 
     LaunchedEffect(entry.uuid) {
         if (!entry.isVideo) {
-            preview = vaultRepository.decryptThumbnailToRam(entry, masterKey, maxDim = 1600)
+            if (entry.sizeBytes > 32L * 1024L * 1024L) {
+                previewLoadFailed = true
+            } else {
+                val decoded = vaultRepository.decryptThumbnailToRam(entry, masterKey, maxDim = 1600)
+                preview = decoded
+                if (decoded == null) previewLoadFailed = true
+            }
         }
     }
 
@@ -122,6 +129,12 @@ fun VaultViewerOverlay(
                     contentDescription = entry.displayName,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
+                )
+                previewLoadFailed -> Text(
+                    text = "Preview unavailable (file > 32 MB or unsupported) — tap Export to view",
+                    color = Color.White.copy(alpha = 0.78f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 24.dp),
                 )
                 else -> Text("Decrypting in RAM...", color = Color.White.copy(alpha = 0.7f))
             }

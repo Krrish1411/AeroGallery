@@ -154,6 +154,7 @@ private fun AeroGalleryRoot(
 
     LaunchedEffect(autoLockSignal) {
         if (autoLockSignal > 0 && vaultRoute?.startsWith("open") == true) {
+            pendingVaultImports = emptyList()
             activeVaultKey?.fill(0)
             activeVaultKey = null
             vaultRoute = "gate"

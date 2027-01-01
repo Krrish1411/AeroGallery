@@ -86,7 +86,13 @@ internal object VaultStorageHelpers {
             out.fd.sync()
         }
         if (target.exists() && target.length() > 0L) {
-            runCatching { target.copyTo(bak, overwrite = true) }
+            runCatching {
+                FileOutputStream(bak).use { out ->
+                    target.inputStream().use { it.copyTo(out) }
+                    out.flush()
+                    out.fd.sync()
+                }
+            }
         }
         if (!tmp.renameTo(target)) {
             tmp.copyTo(target, overwrite = true)
