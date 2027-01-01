@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 @Immutable
 data class WarmupProgress(
@@ -41,8 +43,8 @@ class BackgroundThumbPrewarmer(
     val isUiBusy = MutableStateFlow(false)
     val progress = MutableStateFlow(WarmupProgress())
     private val isPaused = MutableStateFlow(false)
-    private var warmupJob: Job? = null
-    @Volatile private var legacyCleaned = false
+    private val warmupJob = AtomicReference<Job?>(null)
+    private val legacyCleaned = AtomicBoolean(false)
 
     fun setUiBusy(busy: Boolean) {
         isUiBusy.value = busy
@@ -57,15 +59,14 @@ class BackgroundThumbPrewarmer(
         items: List<MediaItem>,
         @Suppress("UNUSED_PARAMETER") thumbSizePx: Int = LocalThumbFetcher.CANONICAL_PX,
     ) {
-        warmupJob?.cancel()
         if (items.isEmpty()) {
+            warmupJob.getAndSet(null)?.cancel()
             progress.value = WarmupProgress()
             return
         }
 
-        warmupJob = scope.launch(warmupDispatcher) {
-            if (!legacyCleaned) {
-                legacyCleaned = true
+        val newJob = scope.launch(warmupDispatcher) {
+            if (legacyCleaned.compareAndSet(false, true)) {
                 cacheManager.getThumbCacheDir().listFiles()?.forEach { f ->
                     if (f.isFile && f.name.startsWith("t_") && !f.name.endsWith("_c320.webp")) {
                         f.delete()
@@ -136,11 +137,11 @@ class BackgroundThumbPrewarmer(
                 progress.value = WarmupProgress(done = done, total = total, isRunning = false)
             }
         }
+        warmupJob.getAndSet(newJob)?.cancel()
     }
 
     fun cancel() {
-        warmupJob?.cancel()
-        warmupJob = null
+        warmupJob.getAndSet(null)?.cancel()
         progress.value = progress.value.copy(isRunning = false)
     }
 }

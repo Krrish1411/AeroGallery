@@ -250,7 +250,7 @@ fun LinkViewerScreen(
                                 .apply {
                                     addListener(object : Player.Listener {
                                         override fun onPlayerError(error: PlaybackException) {
-                                            fallbackMessage = "Stream playback error: ${error.localizedMessage ?: "unsupported format"}"
+                                            fallbackMessage = "Could not stream this link — try opening in a browser"
                                         }
                                     })
                                     setMediaItem(Media3Item.fromUri(url))

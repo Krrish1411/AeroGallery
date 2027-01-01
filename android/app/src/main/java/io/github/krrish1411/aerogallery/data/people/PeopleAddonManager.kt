@@ -39,10 +39,12 @@ class PeopleAddonManager(private val context: Context) {
         downloadUrl: String,
         expectedSha256: String,
     ): Result<File> = withContext(Dispatchers.IO) {
+        val tempFile = File(addonDir, "pack_download.tmp")
         runCatching {
+            val parsed = URL(downloadUrl)
+            check(parsed.protocol.equals("https", ignoreCase = true)) { "Only HTTPS add-on URLs are allowed" }
             addonDir.mkdirs()
-            val tempFile = File(addonDir, "pack_download.tmp")
-            val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+            val conn = (parsed.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 30000
                 setRequestProperty("User-Agent", "AeroGallery")
@@ -72,7 +74,7 @@ class PeopleAddonManager(private val context: Context) {
             _installed.value = true
             _sizeBytes.value = modelFile.length()
             modelFile
-        }
+        }.onFailure { tempFile.delete() }
     }
 
     suspend fun uninstallAndClear(): Long = withContext(Dispatchers.IO) {

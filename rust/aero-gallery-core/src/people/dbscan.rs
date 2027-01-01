@@ -69,6 +69,10 @@ pub fn cluster_face_embeddings(
         next_cluster += 1;
         labels[i] = cluster_id;
 
+        let mut in_queue = vec![false; n];
+        for &nb in &neighbors {
+            in_queue[nb] = true;
+        }
         let mut queue = neighbors;
         let mut cursor = 0usize;
         while cursor < queue.len() {
@@ -79,7 +83,8 @@ pub fn cluster_face_embeddings(
                 let sub_neighbors = region_query(&items, candidate, epsilon);
                 if sub_neighbors.len() >= min_pts {
                     for nb in sub_neighbors {
-                        if !queue.contains(&nb) {
+                        if !in_queue[nb] {
+                            in_queue[nb] = true;
                             queue.push(nb);
                         }
                     }

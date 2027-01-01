@@ -122,11 +122,17 @@ fun BatchJxlConverterScreen(
 
     var job by remember { mutableStateOf<Job?>(null) }
     var processing by remember { mutableStateOf(false) }
-    BackHandler(enabled = processing) { job?.cancel(); processing = false; onNotify("Optimization cancelled") }
+    var cancelled by remember { mutableStateOf(false) }
     var processedCount by remember { mutableIntStateOf(0) }
     var convertedCount by remember { mutableIntStateOf(0) }
     var savedBytesActual by remember { mutableLongStateOf(0L) }
     var currentFileName by remember { mutableStateOf("") }
+    val cancelRun: () -> Unit = {
+        job?.cancel(); processing = false; cancelled = true
+        if (convertedCount > 0) onComplete()
+        onNotify("Optimization cancelled")
+    }
+    BackHandler(enabled = processing) { cancelRun() }
 
     Column(
         modifier = Modifier
@@ -139,7 +145,7 @@ fun BatchJxlConverterScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = { if (processing) cancelRun(); onBack() }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
             }
             Text("Batch WebP Optimizer", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
@@ -187,6 +193,7 @@ fun BatchJxlConverterScreen(
                 Text("${targets.size} file(s) targeted · ${formatBytes(totalBytes)}", style = MaterialTheme.typography.titleMedium.tnum(), color = colors.textPrimary)
                 Spacer(Modifier.height(4.dp))
                 Text("Estimated saving: ~${formatBytes(estimatedSaveBytes)}", style = MaterialTheme.typography.bodyMedium.tnum(), color = colors.success)
+                Text("Photos above 4096px are scaled to 4096px before saving.", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
             }
 
             if (processing || processedCount > 0) {
@@ -196,7 +203,11 @@ fun BatchJxlConverterScreen(
                     "Created $convertedCount WebP copies (originals kept) · $currentFileName"
                 }
                 AeroProgressBanner(
-                    title = if (processing) "Optimizing images" else "Optimization complete",
+                    title = when {
+                        processing -> "Optimizing images"
+                        cancelled -> "Optimization cancelled"
+                        else -> "Optimization complete"
+                    },
                     processed = processedCount,
                     total = targets.size.coerceAtLeast(1),
                     subtitle = statusSub,
@@ -208,6 +219,7 @@ fun BatchJxlConverterScreen(
                     enabled = targets.isNotEmpty() && !processing,
                     onClick = {
                         processing = true
+                        cancelled = false
                         processedCount = 0
                         convertedCount = 0
                         savedBytesActual = 0L
@@ -230,33 +242,36 @@ fun BatchJxlConverterScreen(
                                         } else {
                                             val outName = "${src.nameWithoutExtension}_aero_opt.webp"
                                             val tempOut = File(context.cacheDir, outName)
-                                            val format = if (quality >= 98) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
-                                            tempOut.outputStream().use { stream -> bmp.compress(format, quality, stream) }
-                                            bmp.recycle()
-                                            runCatching {
-                                                val from = ExifInterface(src.absolutePath)
-                                                val to = ExifInterface(tempOut.absolutePath)
-                                                listOf(
-                                                    ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL,
-                                                    ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
-                                                    ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
-                                                ).forEach { tag -> from.getAttribute(tag)?.let { to.setAttribute(tag, it) } }
-                                                to.saveAttributes()
-                                            }
-                                            val decBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                            BitmapFactory.decodeFile(tempOut.absolutePath, decBounds)
-                                            val validOut = decBounds.outWidth > 0 && decBounds.outHeight > 0
-                                            if (validOut && tempOut.exists() && tempOut.length() in 1 until src.length()) {
-                                                val uri = ScopedMediaWriter.insertImage(
-                                                    context = context, displayName = outName, mimeType = "image/webp",
-                                                ) { out -> tempOut.inputStream().use { it.copyTo(out) } }
-                                                if (uri != null) {
-                                                    saved += src.length() - tempOut.length()
-                                                    converted++
-                                                    if (trashOrig) convertedOriginals.add(item)
+                                            try {
+                                                val format = if (quality >= 98) Bitmap.CompressFormat.WEBP_LOSSLESS else Bitmap.CompressFormat.WEBP_LOSSY
+                                                tempOut.outputStream().use { stream -> bmp.compress(format, quality, stream) }
+                                                bmp.recycle()
+                                                runCatching {
+                                                    val from = ExifInterface(src.absolutePath)
+                                                    val to = ExifInterface(tempOut.absolutePath)
+                                                    listOf(
+                                                        ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL,
+                                                        ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
+                                                        ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
+                                                    ).forEach { tag -> from.getAttribute(tag)?.let { to.setAttribute(tag, it) } }
+                                                    to.saveAttributes()
                                                 }
+                                                val decBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                                BitmapFactory.decodeFile(tempOut.absolutePath, decBounds)
+                                                val validOut = decBounds.outWidth > 0 && decBounds.outHeight > 0
+                                                if (validOut && tempOut.exists() && tempOut.length() in 1 until src.length()) {
+                                                    val uri = ScopedMediaWriter.insertImage(
+                                                        context = context, displayName = outName, mimeType = "image/webp",
+                                                    ) { out -> tempOut.inputStream().use { it.copyTo(out) } }
+                                                    if (uri != null) {
+                                                        saved += src.length() - tempOut.length()
+                                                        converted++
+                                                        if (trashOrig) convertedOriginals.add(item)
+                                                    }
+                                                }
+                                            } finally {
+                                                tempOut.delete()
                                             }
-                                            tempOut.delete()
                                         }
                                     } catch (_: OutOfMemoryError) {
                                         failedCount++
@@ -296,11 +311,7 @@ fun BatchJxlConverterScreen(
 
                 if (processing) {
                     OutlinedButton(
-                        onClick = {
-                            job?.cancel()
-                            processing = false
-                            onNotify("Optimization cancelled")
-                        },
+                        onClick = cancelRun,
                         modifier = Modifier.height(50.dp),
                         shape = RoundedCornerShape(AeroTokens.RadiusPill),
                     ) { Text("Cancel") }

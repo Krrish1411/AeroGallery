@@ -60,9 +60,9 @@ import java.io.File
 import kotlin.coroutines.coroutineContext
 
 private object DuplicatesScanCache {
-    var cachedMediaSignature: Int = 0
-    var exactGroups: List<List<MediaItem>>? = null
-    var similarGroups: List<List<MediaItem>>? = null
+    @Volatile var cachedMediaSignature: Int = 0
+    @Volatile var exactGroups: List<List<MediaItem>>? = null
+    @Volatile var similarGroups: List<List<MediaItem>>? = null
 
     fun invalidate() {
         cachedMediaSignature = 0
@@ -89,6 +89,7 @@ fun DuplicatesScreen(
     var scanTotal by remember { mutableIntStateOf(0) }
     var currentName by remember { mutableStateOf("") }
     var groups by remember { mutableStateOf<List<List<MediaItem>>>(emptyList()) }
+    var isTrashing by remember { mutableStateOf(false) }
 
     LaunchedEffect(media, modeIndex) {
         val mediaSig = DuplicateRankingHelper.mediaSignature(media)
@@ -187,9 +188,12 @@ fun DuplicatesScreen(
                         DupItemRow(group.first(), "Keep", colors.success, onPreviewItem)
                         extras.forEach { dup -> DupItemRow(dup, "Extra", colors.textSecondary, onPreviewItem) }
                         Button(
+                            enabled = !isTrashing,
                             onClick = {
+                                isTrashing = true
                                 DuplicatesScanCache.invalidate()
                                 onTrashExtras(extras)
+                                isTrashing = false
                             },
                             shape = RoundedCornerShape(AeroTokens.RadiusPill),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.danger, contentColor = colors.onAccent),
@@ -234,6 +238,7 @@ private suspend fun findDhashNearDuplicates(
     val visited = BooleanArray(hashed.size)
     val result = mutableListOf<List<MediaItem>>()
     for (i in hashed.indices) {
+        coroutineContext.ensureActive()
         if (visited[i]) continue
         visited[i] = true
         val cluster = mutableListOf(hashed[i].first)

@@ -41,7 +41,14 @@ class RingStreamCache(
     suspend fun probeLinkAccessibility(urlStr: String): LinkProbeResult = withContext(Dispatchers.IO) {
         runCatching {
             val resolved = resolveDirectUrl(urlStr)
-            val conn = (URL(resolved).openConnection() as HttpURLConnection).apply {
+            val parsed = runCatching { URL(resolved) }.getOrNull()
+                ?: return@withContext LinkProbeResult.Error("Please enter a valid http:// or https:// URL")
+            if (parsed.protocol.lowercase() !in setOf("http", "https") || parsed.host.isNullOrBlank()) {
+                return@withContext LinkProbeResult.Error("Only http:// and https:// links are supported")
+            }
+            val conn = (parsed.openConnection() as? HttpURLConnection)
+                ?: return@withContext LinkProbeResult.Error("Unsupported link protocol")
+            conn.apply {
                 requestMethod = "HEAD"
                 connectTimeout = 8000
                 readTimeout = 8000
@@ -57,8 +64,8 @@ class RingStreamCache(
                 code in 200..299 -> LinkProbeResult.Accessible(resolved, contentType)
                 else -> LinkProbeResult.Error("HTTP $code")
             }
-        }.getOrElse { err ->
-            LinkProbeResult.Error(err.message ?: "Unable to reach link")
+        }.getOrElse {
+            LinkProbeResult.Error("Could not reach link — check the URL or your internet connection")
         }
     }
 
