@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.IntentSender
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
 import kotlinx.coroutines.Dispatchers
@@ -97,7 +98,7 @@ class MediaRepository(
                             if (path.contains("/.avlt/")) continue
 
                             val bucketId = cursor.getString(bucketIdIdx).orEmpty()
-                            if (!showNoMedia && hiddenSet.contains(bucketId)) continue
+                            if (hiddenSet.contains(bucketId)) continue
 
                             val parentPath = File(path).parent
                             if (!showNoMedia && parentPath != null) {
@@ -186,6 +187,13 @@ class MediaRepository(
     }
 
     suspend fun moveToRecycleBin(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            return@withContext false
+        }
+        val maxCopyBytes = (context.filesDir.usableSpace - 64L * 1024L * 1024L)
+            .coerceAtMost(250L * 1024L * 1024L)
+        if (item.sizeBytes > maxCopyBytes) return@withContext false
+
         runCatching {
             val safeName = File(item.displayName).name.replace(Regex("[/\\\\]"), "_")
             val target = File(binDir, "${System.currentTimeMillis()}_${item.id}_$safeName")
@@ -250,8 +258,8 @@ class MediaRepository(
                 }
             }
             if (restoredUri == null) return@withContext false
-            binFile.delete()
             dao.deleteBinItem(entry.id)
+            binFile.delete()
             true
         }.getOrDefault(false)
     }

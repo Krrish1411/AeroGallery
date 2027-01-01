@@ -217,8 +217,14 @@ fun MainActivityOverlays(
             activeToolRoute == "swipe" -> SmartSwipeCleanupScreen(
                 media = mediaItems,
                 onBack = { onToolRouteChange(null) },
-                onTrashItem = { item -> trashCoordinator.trashForSwipe(item) },
-                onRestoreLastTrashed = { item -> trashCoordinator.restoreLastTrashed(item, recycleBinItems) },
+                onTrashBatch = { items ->
+                    val trashed = trashCoordinator.trashOriginalsBatch(items)
+                    if (trashed > 0) {
+                        onRefreshMedia()
+                        onNotify("Moved $trashed item(s) to Trash")
+                    }
+                    trashed
+                },
             )
             activeToolRoute == "jxl" -> BatchJxlConverterScreen(
                 media = mediaItems,
@@ -253,6 +259,7 @@ fun MainActivityOverlays(
                         onNotify("Recycle Bin emptied")
                     }
                 },
+                onRefreshMedia = onRefreshMedia,
             )
         }
     }

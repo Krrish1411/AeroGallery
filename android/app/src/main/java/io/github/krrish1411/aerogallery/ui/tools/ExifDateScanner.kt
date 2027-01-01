@@ -50,6 +50,7 @@ object ExifDateScanner {
     private const val ONE_DAY_MS = 86_400_000L
 
     suspend fun scanMedia(
+        context: Context,
         media: List<MediaItem>,
         onProgress: suspend (Int, Int, String) -> Unit,
     ): List<DateFixCandidate> = withContext(Dispatchers.IO) {
@@ -66,7 +67,7 @@ object ExifDateScanner {
                 val (exifStr, displayStr) = parsed
                 val fileEpoch = runCatching { parser.parse(exifStr)?.time }.getOrNull()
                 if (fileEpoch != null) {
-                    val issue = detectIssue(item, fileEpoch, parser)
+                    val issue = detectIssue(context, item, fileEpoch, parser)
                     if (issue != null) {
                         results.add(DateFixCandidate(item, displayStr, exifStr, fileEpoch, issue))
                     }
@@ -91,6 +92,12 @@ object ExifDateScanner {
                     exif.setAttribute(ExifInterface.TAG_DATETIME_DIGITIZED, candidate.exifDateString)
                     exif.setAttribute(ExifInterface.TAG_DATETIME, candidate.exifDateString)
                     exif.saveAttributes()
+                }
+                runCatching {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DATE_TAKEN, candidate.epochMs)
+                    }
+                    context.contentResolver.update(item.contentUri, values, null, null)
                 }
                 true
             } else {
@@ -117,13 +124,16 @@ object ExifDateScanner {
     }
 
     private fun detectIssue(
+        context: Context,
         item: MediaItem,
         fileEpoch: Long,
         parser: SimpleDateFormat,
     ): DateIssueKind? {
         if (!item.isVideo) {
             val exifRaw = runCatching {
-                ExifInterface(item.path).getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                val exif = context.contentResolver.openInputStream(item.contentUri)?.use { ExifInterface(it) }
+                    ?: ExifInterface(item.path)
+                exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
             }.getOrNull()
             if (exifRaw.isNullOrBlank()) return DateIssueKind.MISSING_EXIF
             val exifEpoch = runCatching { parser.parse(exifRaw)?.time }.getOrNull() ?: return DateIssueKind.MISSING_EXIF

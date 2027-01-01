@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +43,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +64,19 @@ private enum class DateFilterTab(val label: String) {
     PHOTOS("Photos"),
     VIDEOS("Videos"),
     MISSING("EXIF Missing"),
+}
+
+private object ExifScanCache {
+    @Volatile var signature: Int = 0
+    @Volatile var results: List<DateFixCandidate> = emptyList()
+
+    fun computeSignature(media: List<MediaItem>): Int {
+        var xor = media.size
+        for (item in media) {
+            xor = xor xor ((item.id xor item.dateTakenSec).toInt())
+        }
+        return xor
+    }
 }
 
 @Composable
@@ -86,19 +101,21 @@ fun ExifDateFixerScreen(
     var showConfirmDialog by remember { mutableStateOf(false) }
     var fixedCount by remember { mutableIntStateOf(0) }
     var fixTotal by remember { mutableIntStateOf(0) }
-    var pendingConsentBatch by remember { mutableStateOf<List<DateFixCandidate>>(emptyList()) }
-    var pendingAlreadyFixedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    var pendingOriginalTotal by remember { mutableIntStateOf(0) }
+    var pendingConsentIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    var pendingAlreadyFixedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    var pendingOriginalTotal by rememberSaveable { mutableIntStateOf(0) }
+    var scanTrigger by rememberSaveable { mutableIntStateOf(0) }
 
     val writeConsentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        val retryBatch = pendingConsentBatch
-        val alreadyFixed = pendingAlreadyFixedIds
+        val retryIds = pendingConsentIds.toSet()
+        val alreadyFixed = pendingAlreadyFixedIds.toSet()
         val origTotal = pendingOriginalTotal
-        pendingConsentBatch = emptyList()
-        pendingAlreadyFixedIds = emptySet()
+        pendingConsentIds = emptyList()
+        pendingAlreadyFixedIds = emptyList()
         pendingOriginalTotal = 0
+        val retryBatch = candidates.filter { it.item.id in retryIds }
         if (result.resultCode == Activity.RESULT_OK && retryBatch.isNotEmpty()) {
             fixing = true
             scope.launch {
@@ -111,6 +128,7 @@ fun ExifDateFixerScreen(
                     fixedCount = alreadyFixed.size + idx + 1
                 }
                 candidates = candidates.filterNot { succeeded.contains(it.item.id) }
+                ExifScanCache.results = ExifScanCache.results.filterNot { succeeded.contains(it.item.id) }
                 selectedIds = emptySet()
                 fixing = false
                 onComplete()
@@ -118,6 +136,7 @@ fun ExifDateFixerScreen(
             }
         } else {
             candidates = candidates.filterNot { alreadyFixed.contains(it.item.id) }
+            ExifScanCache.results = ExifScanCache.results.filterNot { alreadyFixed.contains(it.item.id) }
             selectedIds = emptySet()
             fixing = false
             if (alreadyFixed.isNotEmpty()) onComplete()
@@ -125,13 +144,23 @@ fun ExifDateFixerScreen(
         }
     }
 
-    LaunchedEffect(media) {
+    LaunchedEffect(scanTrigger) {
+        val sig = ExifScanCache.computeSignature(media)
+        if (scanTrigger == 0 && ExifScanCache.signature == sig && ExifScanCache.results.isNotEmpty()) {
+            candidates = ExifScanCache.results
+            selectedIds = candidates.filter { it.issue == DateIssueKind.MISSING_EXIF }.map { it.item.id }.toSet()
+            scanning = false
+            return@LaunchedEffect
+        }
         scanning = true
-        candidates = ExifDateScanner.scanMedia(media) { done, total, name ->
+        val scanned = ExifDateScanner.scanMedia(context, media) { done, total, name ->
             scannedCount = done
             scanTotal = total
             currentName = name
         }
+        ExifScanCache.signature = sig
+        ExifScanCache.results = scanned
+        candidates = scanned
         // Only pre-select items missing EXIF DateTimeOriginal (never overwrite valid camera dates silently).
         selectedIds = candidates.filter { it.issue == DateIssueKind.MISSING_EXIF }.map { it.item.id }.toSet()
         scanning = false
@@ -162,9 +191,16 @@ fun ExifDateFixerScreen(
                 }
             }
             if (!scanning && filtered.isNotEmpty()) {
-                TextButton(onClick = {
-                    selectedIds = if (selectedIds.size == filtered.size) emptySet() else filtered.map { it.item.id }.toSet()
-                }) { Text(if (selectedIds.size == filtered.size) "Clear" else "Select All") }
+                val allFilteredSelected = filtered.isNotEmpty() && filtered.all { it.item.id in selectedIds }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { scanTrigger++ }) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Rescan", tint = colors.textPrimary)
+                    }
+                    TextButton(onClick = {
+                        val filteredIds = filtered.map { it.item.id }.toSet()
+                        selectedIds = if (allFilteredSelected) selectedIds - filteredIds else selectedIds + filteredIds
+                    }) { Text(if (allFilteredSelected) "Clear" else "Select All") }
+                }
             }
         }
 
@@ -264,8 +300,8 @@ fun ExifDateFixerScreen(
                                     fixedCount = idx + 1
                                 }
                                 if (needsConsent.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                    pendingConsentBatch = needsConsent
-                                    pendingAlreadyFixedIds = succeededIds
+                                    pendingConsentIds = needsConsent.map { it.item.id }
+                                    pendingAlreadyFixedIds = succeededIds.toList()
                                     pendingOriginalTotal = batch.size
                                     val sender = runCatching {
                                         ScopedMediaWriter.createWriteIntentSender(
@@ -279,6 +315,7 @@ fun ExifDateFixerScreen(
                                     }
                                 }
                                 candidates = candidates.filterNot { succeededIds.contains(it.item.id) }
+                                ExifScanCache.results = ExifScanCache.results.filterNot { succeededIds.contains(it.item.id) }
                                 selectedIds = emptySet()
                                 fixing = false
                                 onComplete()

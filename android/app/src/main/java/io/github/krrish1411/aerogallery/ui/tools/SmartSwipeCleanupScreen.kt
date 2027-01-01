@@ -23,16 +23,19 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,29 +70,60 @@ import kotlin.math.roundToInt
 /**
  * Isolated Smart Swipe Cleanup Workspace with stacked deck, spring physics,
  * 4-card image preloading, KEEP/TRASH stamps & haptic threshold tick.
+ * Batches all left-swiped items into a single OS Trash confirmation prompt.
  */
 @Composable
 fun SmartSwipeCleanupScreen(
     media: List<MediaItem>,
     onBack: () -> Unit,
-    onTrashItem: suspend (MediaItem) -> Boolean,
-    onRestoreLastTrashed: suspend (MediaItem) -> Boolean,
+    onTrashBatch: suspend (List<MediaItem>) -> Int,
 ) {
     val colors = Aero.colors
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    val sessionDeck = remember { media.filterNot { it.path.contains("/.avlt/") } }
+    val mediaById = remember(media) { media.associateBy { it.id } }
+    var deckIds by rememberSaveable {
+        mutableStateOf(media.filterNot { it.path.contains("/.avlt/") }.map { it.id })
+    }
+    val sessionDeck = remember(deckIds, mediaById) {
+        deckIds.mapNotNull { mediaById[it] }
+    }
     var currentIndex by rememberSaveable { mutableIntStateOf(0) }
     var cleanedBytes by rememberSaveable { mutableLongStateOf(0L) }
+    var queuedTrashIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    var historyIndices by rememberSaveable { mutableStateOf(emptyList<Int>()) }
+    var historyWasTrash by rememberSaveable { mutableStateOf(emptyList<Boolean>()) }
     var crossedThreshold by remember { mutableStateOf(false) }
     var actionBusy by remember { mutableStateOf(false) }
+    var showBackDialog by remember { mutableStateOf(false) }
     val dragX = remember { Animatable(0f) }
-    val history = remember { mutableStateListOf<Triple<Int, MediaItem, Boolean>>() }
 
     val currentItem = sessionDeck.getOrNull(currentIndex)
     val nextItem = sessionDeck.getOrNull(currentIndex + 1)
+
+    val commitQueue: () -> Unit = {
+        if (!actionBusy && queuedTrashIds.isNotEmpty()) {
+            actionBusy = true
+            scope.launch {
+                try {
+                    val itemsToTrash = sessionDeck.filter { it.id in queuedTrashIds }
+                    val trashed = onTrashBatch(itemsToTrash)
+                    if (trashed > 0) {
+                        queuedTrashIds = emptyList()
+                        onBack()
+                    }
+                } finally {
+                    actionBusy = false
+                }
+            }
+        }
+    }
+
+    val handleBack: () -> Unit = {
+        if (queuedTrashIds.isNotEmpty()) showBackDialog = true else onBack()
+    }
 
     // Preload next 4 cards into RAM cache for instant 0ms swaps
     LaunchedEffect(currentIndex) {
@@ -107,17 +141,11 @@ fun SmartSwipeCleanupScreen(
                 try {
                     dragX.animateTo(if (trash) -1200f else 1200f, spring(dampingRatio = 0.85f, stiffness = 420f))
                     if (trash) {
-                        val moved = onTrashItem(item)
-                        if (!moved) {
-                            dragX.snapTo(0f)
-                            crossedThreshold = false
-                            return@launch
-                        }
-                        history.add(Triple(currentIndex, item, true))
+                        queuedTrashIds = queuedTrashIds + item.id
                         cleanedBytes += item.sizeBytes
-                    } else {
-                        history.add(Triple(currentIndex, item, false))
                     }
+                    historyIndices = historyIndices + currentIndex
+                    historyWasTrash = historyWasTrash + trash
                     dragX.snapTo(0f)
                     crossedThreshold = false
                     currentIndex++
@@ -138,32 +166,26 @@ fun SmartSwipeCleanupScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.textPrimary) }
+                IconButton(onClick = handleBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.textPrimary) }
                 Column {
                     Text("Smart Swipe Cleanup", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
-                    Text("${formatBytes(cleanedBytes)} cleaned", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.success)
+                    Text("${formatBytes(cleanedBytes)} queued (${queuedTrashIds.size})", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.success)
                 }
             }
             IconButton(
-                enabled = history.isNotEmpty() && !actionBusy,
+                enabled = historyIndices.isNotEmpty() && !actionBusy,
                 onClick = {
-                    if (actionBusy || history.isEmpty()) return@IconButton
-                    actionBusy = true
-                    scope.launch {
-                        try {
-                            val (prevIdx, item, wasTrashed) = history.last()
-                            val restored = if (wasTrashed) onRestoreLastTrashed(item) else true
-                            if (restored) {
-                                history.removeAt(history.lastIndex)
-                                currentIndex = prevIdx
-                                if (wasTrashed) {
-                                    cleanedBytes = (cleanedBytes - item.sizeBytes).coerceAtLeast(0L)
-                                }
-                            }
-                        } finally {
-                            actionBusy = false
-                        }
+                    if (actionBusy || historyIndices.isEmpty()) return@IconButton
+                    val prevIdx = historyIndices.last()
+                    val wasTrashed = historyWasTrash.lastOrNull() == true
+                    val prevItem = sessionDeck.getOrNull(prevIdx)
+                    historyIndices = historyIndices.dropLast(1)
+                    historyWasTrash = historyWasTrash.dropLast(1)
+                    if (wasTrashed && prevItem != null) {
+                        queuedTrashIds = queuedTrashIds.filterNot { it == prevItem.id }
+                        cleanedBytes = (cleanedBytes - prevItem.sizeBytes).coerceAtLeast(0L)
                     }
+                    currentIndex = prevIdx
                 },
             ) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = colors.textPrimary) }
         }
@@ -173,7 +195,16 @@ fun SmartSwipeCleanupScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Session Complete", style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
                     Spacer(Modifier.height(6.dp))
-                    Text("${formatBytes(cleanedBytes)} moved to Recycle Bin", style = MaterialTheme.typography.bodyLarge.tnum(), color = colors.textSecondary)
+                    Text("${formatBytes(cleanedBytes)} queued for Trash", style = MaterialTheme.typography.bodyLarge.tnum(), color = colors.textSecondary)
+                    if (queuedTrashIds.isNotEmpty()) {
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            enabled = !actionBusy,
+                            onClick = commitQueue,
+                            shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.danger, contentColor = colors.onAccent),
+                        ) { Text("Trash ${queuedTrashIds.size} Items") }
+                    }
                 }
             } else {
                 val progress = (abs(dragX.value) / 220f).coerceIn(0f, 1f)
@@ -240,12 +271,40 @@ fun SmartSwipeCleanupScreen(
         }
 
         if (currentItem != null) {
-            Row(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(enabled = !actionBusy, onClick = { commitSwipe(currentItem, true) }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Trash", tint = colors.danger) }
                 Text("${currentIndex + 1} / ${sessionDeck.size}", style = MaterialTheme.typography.labelMedium.tnum(), color = colors.textSecondary)
                 IconButton(enabled = !actionBusy, onClick = { commitSwipe(currentItem, false) }) { Icon(Icons.Outlined.Check, contentDescription = "Keep", tint = colors.success) }
             }
+            if (queuedTrashIds.isNotEmpty()) {
+                Button(
+                    enabled = !actionBusy,
+                    onClick = commitQueue,
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    shape = RoundedCornerShape(AeroTokens.RadiusPill),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.danger, contentColor = colors.onAccent),
+                ) { Text("Commit Trash (${queuedTrashIds.size})") }
+            }
         }
+    }
+
+    if (showBackDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackDialog = false },
+            containerColor = colors.bgSurface,
+            title = { Text("Finish Cleanup?", color = colors.textPrimary) },
+            text = { Text("You have ${queuedTrashIds.size} item(s) queued for Trash.", color = colors.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = { showBackDialog = false; commitQueue() }) {
+                    Text("Move ${queuedTrashIds.size} to Trash", color = colors.danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackDialog = false; queuedTrashIds = emptyList(); onBack() }) {
+                    Text("Discard Queue")
+                }
+            },
+        )
     }
 }
 
