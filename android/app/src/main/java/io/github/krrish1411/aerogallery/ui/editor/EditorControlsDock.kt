@@ -64,6 +64,7 @@ fun EditorControlsDock(
     lutCatalog: List<LutPreset>,
     miniSource: Bitmap?,
     selectedCropAspect: CropAspect = CropAspect.ORIGINAL,
+    blurModeActive: Boolean = false,
     onCropAspectChange: (CropAspect) -> Unit = {},
     onAddPrivacyBlur: () -> Unit = {},
     onAddMarkupLabel: () -> Unit = {},
@@ -161,9 +162,11 @@ fun EditorControlsDock(
                         AdjustTool.VIGNETTE -> state.copy(vignette = v)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        DetentSlider(selectedAdjust.label, value, selectedAdjust.range, 0f, finishDrag, showReset = value != 0f) {
-                            beginOrContinueDrag(updateTool(it))
-                        }
+                        DetentSlider(
+                            selectedAdjust.label, value, selectedAdjust.range, 0f, finishDrag,
+                            showReset = value != 0f,
+                            onReset = { onStateCommit(state); onStatePreviewChange(updateTool(0f)) },
+                        ) { beginOrContinueDrag(updateTool(it)) }
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -230,11 +233,11 @@ fun EditorControlsDock(
                     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CropAspect.entries.forEach { aspect ->
                             val active = aspect == selectedCropAspect
-                            ToolActionChip(aspect.label, { onCropAspectChange(aspect) }, Modifier)
+                            ToolActionChip(aspect.label, { onCropAspectChange(aspect) }, Modifier, selected = active)
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ToolActionChip("Blur", onAddPrivacyBlur, Modifier.weight(1f))
+                        ToolActionChip("Blur", onAddPrivacyBlur, Modifier.weight(1f), selected = blurModeActive)
                         ToolActionChip("Label", onAddMarkupLabel, Modifier.weight(1f))
                         ToolActionChip("Clear", onClearOverlays, Modifier.weight(1f))
                         ToolActionChip("Copy", onCopyRecipe, Modifier.weight(1f))
@@ -290,17 +293,17 @@ private fun DetentSlider(
     detent: Float,
     onCommit: () -> Unit,
     showReset: Boolean = false,
+    onReset: (() -> Unit)? = null,
     onChange: (Float) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    var dragStarted by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = Aero.colors.textSecondary)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("%.2f".format(value), style = MaterialTheme.typography.labelMedium.tnum(), color = Aero.colors.textPrimary)
                 if (showReset) {
-                    TextButton(onClick = { onCommit(); onChange(detent) }) {
+                    TextButton(onClick = { onReset?.invoke() ?: run { onCommit(); onChange(detent) } }) {
                         Text("Reset", style = MaterialTheme.typography.labelSmall)
                     }
                 }
@@ -309,31 +312,33 @@ private fun DetentSlider(
         Slider(
             value = value,
             onValueChange = { raw ->
-                if (!dragStarted) {
-                    dragStarted = true
-                    onCommit()
-                }
                 val snapped = if (abs(raw - detent) < 0.04f) {
                     if (abs(value - detent) >= 0.04f) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     detent
                 } else raw
                 onChange(snapped)
             },
-            onValueChangeFinished = { dragStarted = false },
+            onValueChangeFinished = { onCommit() },
             valueRange = range,
         )
     }
 }
 
 @Composable
-private fun ToolActionChip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ToolActionChip(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+) {
+    val colors = Aero.colors
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = 44.dp)
             .clip(RoundedCornerShape(AeroTokens.RadiusPill))
-            .background(Aero.colors.bgSurfaceAlt)
-            .border(1.dp, Aero.colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
+            .background(if (selected) colors.accent else colors.bgSurfaceAlt)
+            .border(1.dp, if (selected) colors.accent else colors.borderHairline, RoundedCornerShape(AeroTokens.RadiusPill))
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = MaterialTheme.typography.labelMedium, color = Aero.colors.textPrimary) }
+    ) { Text(label, style = MaterialTheme.typography.labelMedium, color = if (selected) colors.onAccent else colors.textPrimary) }
 }

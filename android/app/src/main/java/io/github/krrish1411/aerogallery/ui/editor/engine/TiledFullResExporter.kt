@@ -94,21 +94,24 @@ object TiledFullResExporter {
             val quality = jpegQuality.coerceIn(70, 100)
             val displayName = "${sourceFile.nameWithoutExtension}_aero_edit_${System.currentTimeMillis()}.jpg"
             val tempOut = File(context.cacheDir, displayName)
-            tempOut.outputStream().use { stream ->
-                finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
-            }
-            finalBitmap.recycle()
-            preserveBasicExif(sourceFile, tempOut)
+            try {
+                tempOut.outputStream().use { stream ->
+                    finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
+                }
+                finalBitmap.recycle()
+                preserveBasicExif(sourceFile, tempOut)
 
-            val insertedUri = ScopedMediaWriter.insertImage(
-                context = context,
-                displayName = displayName,
-                mimeType = "image/jpeg",
-            ) { out ->
-                tempOut.inputStream().use { it.copyTo(out) }
+                val insertedUri = ScopedMediaWriter.insertImage(
+                    context = context,
+                    displayName = displayName,
+                    mimeType = "image/jpeg",
+                ) { out ->
+                    tempOut.inputStream().use { it.copyTo(out) }
+                }
+                if (insertedUri != null) File(displayName) else null
+            } finally {
+                tempOut.delete()
             }
-            tempOut.delete()
-            if (insertedUri != null) File(displayName) else null
         }.getOrNull()
     }
 
@@ -124,6 +127,15 @@ object TiledFullResExporter {
                 ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
                 ExifInterface.TAG_FOCAL_LENGTH,
                 ExifInterface.TAG_DATETIME_ORIGINAL,
+                ExifInterface.TAG_DATETIME_DIGITIZED,
+                ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+                ExifInterface.TAG_SUBSEC_TIME_ORIGINAL,
+                ExifInterface.TAG_GPS_LATITUDE,
+                ExifInterface.TAG_GPS_LATITUDE_REF,
+                ExifInterface.TAG_GPS_LONGITUDE,
+                ExifInterface.TAG_GPS_LONGITUDE_REF,
+                ExifInterface.TAG_GPS_ALTITUDE,
+                ExifInterface.TAG_GPS_ALTITUDE_REF,
             ).forEach { tag -> from.getAttribute(tag)?.let { to.setAttribute(tag, it) } }
             to.saveAttributes()
         }

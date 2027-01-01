@@ -59,6 +59,16 @@ object ExifFrameRenderer {
             metadata.iso,
         ).joinToString("  ")
 
+        val usableW = (outW - sidePad * 2).toFloat()
+        val minGap = (sidePad * 0.8f).coerceAtLeast(16f)
+        val totalTextW = titlePaint.measureText(cameraTitle) +
+            (if (exposureText.isNotBlank()) specPaint.measureText(exposureText) + minGap else 0f)
+        if (totalTextW > usableW && totalTextW > 0f) {
+            val scale = usableW / totalTextW
+            titlePaint.textSize *= scale
+            specPaint.textSize *= scale
+        }
+
         canvas.drawText(cameraTitle, sidePad.toFloat(), centerY, titlePaint)
         if (exposureText.isNotBlank()) {
             canvas.drawText(exposureText, (outW - sidePad).toFloat(), centerY, specPaint)

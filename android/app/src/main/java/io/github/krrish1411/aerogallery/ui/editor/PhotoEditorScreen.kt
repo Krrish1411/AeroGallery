@@ -94,7 +94,7 @@ fun PhotoEditorScreen(
     var lutCatalog by remember { mutableStateOf<List<LutPreset>>(emptyList()) }
     var proxyBitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     var miniSource by remember(item.id) { mutableStateOf<Bitmap?>(null) }
-    var previewBitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
+    var previewFrame by remember(item.id) { mutableStateOf<PreviewFrame?>(null) }
     var metadata by remember(item.id) { mutableStateOf<ParsedMediaMetadata?>(null) }
     var customCubeLut by remember(item.id) { mutableStateOf<CubeLutData?>(null) }
     var histogram by remember(item.id) { mutableStateOf<RgbHistogram?>(null) }
@@ -103,28 +103,41 @@ fun PhotoEditorScreen(
     var saving by remember(item.id) { mutableStateOf(false) }
     var category by rememberSaveable(item.id) { mutableStateOf(EditorCategory.FILTERS) }
 
-    val undoStack = remember(item.id) { mutableStateListOf<EditState>() }
-    val redoStack = remember(item.id) { mutableStateListOf<EditState>() }
-    val markupItems = remember(item.id) { mutableStateListOf<MarkupItem>() }
-    val privacyStrokes = remember(item.id) { mutableStateListOf<PrivacyStroke>() }
+    var savedStrokesJson by rememberSaveable(item.id) { mutableStateOf("") }
+    var savedMarkupJson by rememberSaveable(item.id) { mutableStateOf("") }
+    val undoStack = remember(item.id) { mutableStateListOf<EditorHistorySnapshot>() }
+    val redoStack = remember(item.id) { mutableStateListOf<EditorHistorySnapshot>() }
+    val markupItems = remember(item.id) { mutableStateListOf<MarkupItem>().apply { addAll(decodeMarkupItems(savedMarkupJson)) } }
+    val privacyStrokes = remember(item.id) { mutableStateListOf<PrivacyStroke>().apply { addAll(decodePrivacyStrokes(savedStrokesJson)) } }
     var strokeRevision by remember(item.id) { mutableIntStateOf(0) }
-    var unframedContentSize by remember(item.id) { mutableStateOf<Pair<Int, Int>?>(null) }
     var selectedCropAspect by rememberSaveable(item.id) { mutableStateOf(CropAspect.ORIGINAL) }
     val editStateSaver = remember { Saver<EditState, String>(save = { it.toJson() }, restore = { EditState.fromJson(it) ?: EditState() }) }
     var editState by rememberSaveable(item.id, stateSaver = editStateSaver) { mutableStateOf(EditState()) }
     var showDiscardDialog by remember { mutableStateOf(false) }
+    var pendingDiscardAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showLabelDialog by remember { mutableStateOf(false) }
     var blurModeActive by rememberSaveable(item.id) { mutableStateOf(false) }
 
     val hasUnsavedEdits = undoStack.isNotEmpty() || markupItems.isNotEmpty() ||
         privacyStrokes.isNotEmpty() || selectedCropAspect != CropAspect.ORIGINAL
-    val requestExit: () -> Unit = { if (hasUnsavedEdits) showDiscardDialog = true else onBack() }
-    BackHandler(enabled = hasUnsavedEdits) { showDiscardDialog = true }
+    val requestExit: () -> Unit = {
+        if (hasUnsavedEdits) { pendingDiscardAction = onBack; showDiscardDialog = true } else onBack()
+    }
+    BackHandler(enabled = hasUnsavedEdits) { pendingDiscardAction = onBack; showDiscardDialog = true }
 
-    val pushUndoSnapshot: (EditState) -> Unit = { snapshot ->
+    val currentSnapshot: () -> EditorHistorySnapshot = {
+        EditorHistorySnapshot(editState, selectedCropAspect, customCubeLut, privacyStrokes.toList(), markupItems.toList())
+    }
+    val applySnapshot: (EditorHistorySnapshot) -> Unit = { s ->
+        editState = s.editState; selectedCropAspect = s.cropAspect; customCubeLut = s.customCubeLut
+        privacyStrokes.clear(); privacyStrokes.addAll(s.privacyStrokes)
+        markupItems.clear(); markupItems.addAll(s.markupItems)
+        savedStrokesJson = encodePrivacyStrokes(privacyStrokes); savedMarkupJson = encodeMarkupItems(markupItems)
+        strokeRevision++
+    }
+    val pushUndoSnapshot: (EditorHistorySnapshot) -> Unit = { snapshot ->
         while (undoStack.size >= 30) undoStack.removeAt(0)
-        undoStack.add(snapshot)
-        redoStack.clear()
+        undoStack.add(snapshot); redoStack.clear()
     }
 
     LaunchedEffect(Unit) {
@@ -138,7 +151,7 @@ fun PhotoEditorScreen(
                     runCatching { context.contentResolver.openInputStream(uri)?.use { CubeLutParser.parseCube(it) } }.getOrNull()
                 }
                 if (parsed != null) {
-                    pushUndoSnapshot(editState)
+                    pushUndoSnapshot(currentSnapshot())
                     customCubeLut = parsed
                     onNotify("Applied LUT: ${parsed.title}")
                 } else {
@@ -154,14 +167,14 @@ fun PhotoEditorScreen(
             val proxy = ExifBitmapLoader.decodeOrientedBitmap(item.path, maxDimension = 1440) ?: return@withContext
             proxyBitmap = proxy
             miniSource = createSquareMiniCrop(proxy, 120)
-            previewBitmap = proxy
+            previewFrame = PreviewFrame(proxy, proxy.width, proxy.height, isFramed = false)
             histogram = AeroRustBridge.computeHistogram(proxy)
         }
     }
 
     DisposableEffect(item.id) {
         onDispose {
-            previewBitmap = null
+            previewFrame = null
             proxyBitmap = null
             miniSource = null
         }
@@ -178,7 +191,8 @@ fun PhotoEditorScreen(
             val rendered = AeroShaderPipeline.applyPreviewToBitmap(proxy, editState, lut, customCubeLut)
             val afterCrop = PerspectiveCropTool.cropToAspect(rendered, selectedCropAspect)
             if (afterCrop !== rendered && rendered !== proxy) rendered.recycle()
-            unframedContentSize = afterCrop.width to afterCrop.height
+            val contentW = afterCrop.width
+            val contentH = afterCrop.height
             val afterPrivacy = if (activeStrokes.isNotEmpty()) {
                 PrivacyBrushTool.applyStrokes(afterCrop, activeStrokes)
                     .also { if (it !== afterCrop && afterCrop !== proxy) afterCrop.recycle() }
@@ -187,11 +201,12 @@ fun PhotoEditorScreen(
                 MarkupOverlayTool.renderMarkup(afterPrivacy, activeMarkup)
                     .also { if (it !== afterPrivacy && afterPrivacy !== proxy) afterPrivacy.recycle() }
             } else afterPrivacy
-            val display = if (editState.frameEnabled && meta != null) {
-                ExifFrameRenderer.renderFrame(afterMarkup, meta, editState.frameDarkTheme)
+            val isFramed = editState.frameEnabled && meta != null
+            val display = if (isFramed) {
+                ExifFrameRenderer.renderFrame(afterMarkup, meta!!, editState.frameDarkTheme)
                     .also { if (it !== afterMarkup && afterMarkup !== proxy) afterMarkup.recycle() }
             } else afterMarkup
-            previewBitmap = display
+            previewFrame = PreviewFrame(display, contentW, contentH, isFramed)
             if (showHistogram) histogram = AeroRustBridge.computeHistogram(display)
         }
     }
@@ -205,17 +220,19 @@ fun PhotoEditorScreen(
             IconButton(onClick = requestExit, modifier = Modifier.size(40.dp)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color.White) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (onPickAnotherPhoto != null) {
-                    IconButton(onClick = onPickAnotherPhoto, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = {
+                        if (hasUnsavedEdits) { pendingDiscardAction = onPickAnotherPhoto; showDiscardDialog = true } else onPickAnotherPhoto()
+                    }, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Change Photo", tint = Color.White)
                     }
                 }
                 IconButton(enabled = undoStack.isNotEmpty(), modifier = Modifier.size(40.dp), onClick = {
-                    redoStack.add(editState)
-                    editState = undoStack.removeAt(undoStack.lastIndex)
+                    redoStack.add(currentSnapshot())
+                    applySnapshot(undoStack.removeAt(undoStack.lastIndex))
                 }) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo", tint = if (undoStack.isNotEmpty()) Color.White else Color.Gray) }
                 IconButton(enabled = redoStack.isNotEmpty(), modifier = Modifier.size(40.dp), onClick = {
-                    undoStack.add(editState)
-                    editState = redoStack.removeAt(redoStack.lastIndex)
+                    undoStack.add(currentSnapshot())
+                    applySnapshot(redoStack.removeAt(redoStack.lastIndex))
                 }) { Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "Redo", tint = if (redoStack.isNotEmpty()) Color.White else Color.Gray) }
                 IconButton(onClick = { showHistogram = !showHistogram }, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Outlined.BarChart, contentDescription = "Histogram", tint = if (showHistogram) colors.accent else Color.White)
@@ -252,20 +269,13 @@ fun PhotoEditorScreen(
         }
 
         EditorPreviewCanvas(
-            itemId = item.id,
-            displayName = item.displayName,
-            proxyBitmap = proxyBitmap,
-            previewBitmap = previewBitmap,
-            blurModeActive = blurModeActive,
-            showOriginal = showOriginal,
-            showHistogram = showHistogram,
-            histogram = histogram,
-            privacyStrokes = privacyStrokes,
-            frameEnabled = editState.frameEnabled && metadata != null,
-            unframedContentSize = unframedContentSize,
-            onStrokeMutated = { strokeRevision++ },
-            onShowOriginalChange = { showOriginal = it },
-            modifier = Modifier.weight(1f),
+            itemId = item.id, displayName = item.displayName, proxyBitmap = proxyBitmap,
+            previewBitmap = previewFrame?.bitmap, blurModeActive = blurModeActive,
+            showOriginal = showOriginal, showHistogram = showHistogram, histogram = histogram,
+            privacyStrokes = privacyStrokes, frameEnabled = previewFrame?.isFramed == true,
+            unframedContentSize = previewFrame?.let { it.contentWidth to it.contentHeight },
+            onStrokeMutated = { savedStrokesJson = encodePrivacyStrokes(privacyStrokes); strokeRevision++ },
+            onShowOriginalChange = { showOriginal = it }, modifier = Modifier.weight(1f),
         )
 
         EditorControlsDock(
@@ -274,22 +284,33 @@ fun PhotoEditorScreen(
             lutCatalog = lutCatalog,
             miniSource = miniSource,
             selectedCropAspect = selectedCropAspect,
-            onCropAspectChange = { aspect -> selectedCropAspect = aspect },
+            blurModeActive = blurModeActive,
+            onCropAspectChange = { aspect ->
+                if (aspect != selectedCropAspect) {
+                    pushUndoSnapshot(currentSnapshot())
+                    selectedCropAspect = aspect
+                }
+            },
             onAddPrivacyBlur = {
                 blurModeActive = !blurModeActive
                 onNotify(if (blurModeActive) "Drag on photo to blur areas" else "Privacy blur locked")
             },
             onAddMarkupLabel = { showLabelDialog = true },
-            onClearOverlays = { markupItems.clear(); privacyStrokes.clear(); strokeRevision++; blurModeActive = false; onNotify("Overlays cleared") },
+            onClearOverlays = {
+                if (markupItems.isNotEmpty() || privacyStrokes.isNotEmpty()) pushUndoSnapshot(currentSnapshot())
+                markupItems.clear(); privacyStrokes.clear()
+                savedMarkupJson = ""; savedStrokesJson = ""
+                strokeRevision++; blurModeActive = false; onNotify("Overlays cleared")
+            },
             onCategoryChange = { category = it },
             onStatePreviewChange = { editState = it },
-            onStateCommit = { snapshot -> pushUndoSnapshot(snapshot) },
+            onStateCommit = { snapshot -> pushUndoSnapshot(currentSnapshot().copy(editState = snapshot)) },
             onImportCubeClick = { cubePicker.launch(arrayOf("*/*")) },
             onCopyRecipe = { EditRecipeClipboard.copy(context, editState); onNotify("Edit recipe copied") },
             onPasteRecipe = {
                 val pasted = EditRecipeClipboard.paste(context)
                 if (pasted != null) {
-                    pushUndoSnapshot(editState)
+                    pushUndoSnapshot(currentSnapshot())
                     editState = pasted
                     onNotify("Edit recipe applied")
                 } else {
@@ -300,12 +321,22 @@ fun PhotoEditorScreen(
     }
 
     if (showDiscardDialog) {
-        DiscardEditsDialog(onDiscard = { showDiscardDialog = false; onBack() }, onDismiss = { showDiscardDialog = false })
+        DiscardEditsDialog(
+            onDiscard = {
+                val action = pendingDiscardAction ?: onBack
+                pendingDiscardAction = null
+                showDiscardDialog = false
+                action()
+            },
+            onDismiss = { pendingDiscardAction = null; showDiscardDialog = false },
+        )
     }
     if (showLabelDialog) {
         AddLabelDialog(
             onAdd = { txt ->
+                pushUndoSnapshot(currentSnapshot())
                 markupItems.add(MarkupItem.TextLabel(txt, PointF(0f, 0f), android.graphics.Color.WHITE, 0f, xNorm = 0.08f, yNorm = 0.14f, fontScale = 0.045f))
+                savedMarkupJson = encodeMarkupItems(markupItems)
             },
             onDismiss = { showLabelDialog = false },
         )
