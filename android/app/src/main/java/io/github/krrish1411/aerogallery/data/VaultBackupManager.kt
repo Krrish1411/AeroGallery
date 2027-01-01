@@ -149,7 +149,7 @@ object VaultBackupManager {
             ?.forEach { it.deleteRecursively() }
     }
 
-    private fun isValidStagedVault(stagingDir: File): Boolean {
+    internal fun isValidStagedVault(stagingDir: File): Boolean {
         val hdrFile = File(stagingDir, "vault.hdr")
         val manifest0 = File(stagingDir, "manifest_0.avlt")
         val manifest1 = File(stagingDir, "manifest_1.avlt")

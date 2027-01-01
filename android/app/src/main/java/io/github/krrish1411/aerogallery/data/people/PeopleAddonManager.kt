@@ -38,6 +38,8 @@ class PeopleAddonManager(private val context: Context) {
 
     fun isInstalled(): Boolean = modelFile.exists() && modelFile.length() > 0L
 
+    internal fun isValidSha256(hash: String): Boolean = hash.matches(Regex("^[0-9a-fA-F]{64}$"))
+
     suspend fun downloadAndVerify(
         downloadUrl: String,
         expectedSha256: String,

@@ -73,7 +73,7 @@ class RingStreamCache(
         }
     }
 
-    private fun isPublicHost(host: String): Boolean = runCatching {
+    internal fun isPublicHost(host: String): Boolean = runCatching {
         val addrs = InetAddress.getAllByName(host)
         addrs.isNotEmpty() && addrs.none { addr ->
             addr.isLoopbackAddress ||
