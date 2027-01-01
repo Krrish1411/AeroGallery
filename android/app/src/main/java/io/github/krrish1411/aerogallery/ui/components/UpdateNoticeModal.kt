@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,7 +42,10 @@ fun UpdateNoticeModal(
             Text(text = title, style = MaterialTheme.typography.titleLarge.tnum(), color = colors.textPrimary)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 if (isUpdateAvailable) {
                     status.changelog.forEach { bullet ->
                         Text("• $bullet", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
@@ -57,9 +62,11 @@ fun UpdateNoticeModal(
         },
         confirmButton = {
             val url = if (isUpdateAvailable) status.downloadUrl else status.notice?.actionUrl.orEmpty()
-            if (url.isNotBlank()) {
+            val parsed = if (url.isNotBlank()) runCatching { Uri.parse(url) }.getOrNull() else null
+            val hostAllowed = parsed?.host?.lowercase() in setOf("github.com", "raw.githubusercontent.com")
+            if (parsed != null && parsed.scheme.equals("https", ignoreCase = true) && hostAllowed) {
                 TextButton(onClick = {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, parsed)) }
                     onDismiss()
                 }) {
                     Text(if (isUpdateAvailable) "Download" else status.notice?.actionLabel?.ifBlank { "Open" } ?: "Open")

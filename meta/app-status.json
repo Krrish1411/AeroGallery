@@ -6,7 +6,7 @@
   "downloadUrl": "https://github.com/krrish1411/AeroGallery/releases/latest",
   "changelog": [
     "Initial Aero Gallery release — 100% offline, lightweight, zero-bloat Android gallery.",
-    "Native lossless JPEG XL (.jxl) viewing and Smart JPG/JXL sharing.",
+    "Native JPEG XL (.jxl) viewing and EXIF-preserving Batch WebP Optimizer.",
     "Aero Way Pro Photo Editor with real shader/pixel effects, Crop, Markup & Privacy Blur.",
     "Hardware-Accelerated Media3 ExoPlayer with VLC-grade HUD, Track Picker & Precision Cut.",
     "XChaCha20-Poly1305 Encrypted Vault with streaming Rust ring buffer & strict BIOMETRIC_STRONG lock."

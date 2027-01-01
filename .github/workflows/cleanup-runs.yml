@@ -18,8 +18,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
-          # Keep strictly the 10 most recent completed workflow runs across the entire repo
-          RUN_IDS=$(gh api "repos/${REPO}/actions/runs?per_page=100"             --jq '.workflow_runs | map(select(.status == "completed")) | sort_by(.created_at) | reverse | .[10:] | .[].id')
+          # Keep the 10 most recent completed runs PER workflow so frequent CI runs never delete Release logs
+          RUN_IDS=$(gh api "repos/${REPO}/actions/runs?per_page=100"             --jq '.workflow_runs | map(select(.status == "completed")) | group_by(.workflow_id) | map(sort_by(.created_at) | reverse | .[10:]) | flatten | .[].id')
 
           if [ -z "$RUN_IDS" ]; then
             echo "Repo already has <= 10 completed workflow runs. Nothing to prune."

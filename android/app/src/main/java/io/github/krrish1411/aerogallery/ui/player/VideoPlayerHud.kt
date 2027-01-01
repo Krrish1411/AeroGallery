@@ -178,7 +178,7 @@ fun VideoPlayerHud(
                     Icon(
                         imageVector = if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Color.White,
+                        tint = Aero.colors.onAccent,
                         modifier = Modifier.size(34.dp),
                     )
                 }

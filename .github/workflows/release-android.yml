@@ -109,9 +109,14 @@ jobs:
         run: |
           VERSION="$INPUT_TAG"
           if [ -z "$VERSION" ]; then VERSION="$GITHUB_REF_NAME"; fi
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-].*)?$ ]]; then
+            echo "Invalid release tag format: $VERSION"
+            exit 1
+          fi
           GRADLE_VER=$(grep -E 'versionName\s*=' android/app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
           BASE_TAG="${VERSION#v}"
           BASE_TAG="${BASE_TAG%%-*}"
+          BASE_TAG="${BASE_TAG%%+*}"
           if [ "$BASE_TAG" != "$GRADLE_VER" ]; then
             echo "Tag ($VERSION -> $BASE_TAG) does not match Gradle versionName ($GRADLE_VER)"
             exit 1
