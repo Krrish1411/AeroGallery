@@ -57,6 +57,7 @@ pub fn calculate_jxl_savings(original_bytes: u64, jxl_bytes: u64) -> JxlSavingsS
 /// Decodes a JPEG XL byte buffer into packed 8-bit RGBA pixels.
 #[uniffi::export]
 pub fn decode_jxl_to_rgba(bytes: Vec<u8>) -> Result<DecodedImage, JxlError> {
+    const MAX_JXL_PIXELS: u64 = 100_000_000;
     if bytes.is_empty() {
         return Err(JxlError::EmptyInput);
     }
@@ -77,8 +78,27 @@ pub fn decode_jxl_to_rgba(bytes: Vec<u8>) -> Result<DecodedImage, JxlError> {
     let channels = stream.channels();
     let samples = stream.buf();
 
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for idx in 0..(width * height) as usize {
+    let pixels = (width as u64)
+        .checked_mul(height as u64)
+        .ok_or_else(|| JxlError::DecodeFailed {
+            detail: "Image dimensions overflow".to_string(),
+        })?;
+    if width == 0 || height == 0 || pixels > MAX_JXL_PIXELS {
+        return Err(JxlError::DecodeFailed {
+            detail: "Image dimensions out of supported range".to_string(),
+        });
+    }
+    let byte_len = (pixels as usize)
+        .checked_mul(4)
+        .ok_or_else(|| JxlError::DecodeFailed {
+            detail: "Image buffer size overflow".to_string(),
+        })?;
+    let mut rgba = Vec::new();
+    rgba.try_reserve_exact(byte_len)
+        .map_err(|e| JxlError::DecodeFailed {
+            detail: format!("Out of memory allocating RGBA buffer: {e}"),
+        })?;
+    for idx in 0..pixels as usize {
         let base = idx * channels;
         let r = to_u8(samples.get(base).copied().unwrap_or(0.0));
         let g = if channels >= 3 {
@@ -93,6 +113,8 @@ pub fn decode_jxl_to_rgba(bytes: Vec<u8>) -> Result<DecodedImage, JxlError> {
         };
         let a = if channels >= 4 {
             to_u8(samples.get(base + 3).copied().unwrap_or(1.0))
+        } else if channels == 2 {
+            to_u8(samples.get(base + 1).copied().unwrap_or(1.0))
         } else {
             255
         };

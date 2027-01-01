@@ -13,28 +13,28 @@ pub struct ClusterAssignment {
     pub cluster_id: i32,
 }
 
-fn cosine_distance(a: &[f32], b: &[f32]) -> f32 {
+fn unit_cosine_distance(a: &[f32], b: &[f32]) -> f32 {
     if a.len() != b.len() || a.is_empty() {
         return 1.0;
     }
-    let mut dot = 0.0f32;
-    let mut norm_a = 0.0f32;
-    let mut norm_b = 0.0f32;
-    for (x, y) in a.iter().zip(b.iter()) {
-        dot += x * y;
-        norm_a += x * x;
-        norm_b += y * y;
-    }
-    let denom = (norm_a.sqrt() * norm_b.sqrt()).max(1e-8);
-    (1.0 - (dot / denom)).clamp(0.0, 2.0)
+    let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+    (1.0 - dot).clamp(0.0, 2.0)
 }
 
-fn region_query(items: &[EmbeddingItem], origin_idx: usize, epsilon: f32) -> Vec<usize> {
-    let origin = &items[origin_idx].vector;
+fn region_query(
+    normalized: &[Option<Vec<f32>>],
+    origin_idx: usize,
+    epsilon: f32,
+) -> Vec<usize> {
+    let Some(origin) = normalized[origin_idx].as_deref() else {
+        return Vec::new();
+    };
     let mut neighbors = Vec::new();
-    for (idx, item) in items.iter().enumerate() {
-        if cosine_distance(origin, &item.vector) <= epsilon {
-            neighbors.push(idx);
+    for (idx, item) in normalized.iter().enumerate() {
+        if let Some(vec) = item.as_deref() {
+            if unit_cosine_distance(origin, vec) <= epsilon {
+                neighbors.push(idx);
+            }
         }
     }
     neighbors
@@ -50,16 +50,30 @@ pub fn cluster_face_embeddings(
 ) -> Vec<ClusterAssignment> {
     let n = items.len();
     let min_pts = min_points.max(1) as usize;
+    let normalized: Vec<Option<Vec<f32>>> = items
+        .iter()
+        .map(|item| {
+            if item.vector.is_empty() || item.vector.iter().any(|v| !v.is_finite()) {
+                return None;
+            }
+            let norm = item.vector.iter().map(|v| v * v).sum::<f32>().sqrt();
+            if norm <= 1e-8 || !norm.is_finite() {
+                return None;
+            }
+            Some(item.vector.iter().map(|v| v / norm).collect())
+        })
+        .collect();
     let mut visited = vec![false; n];
     let mut labels = vec![-1i32; n];
     let mut next_cluster = 0i32;
 
     for i in 0..n {
-        if visited[i] {
+        if visited[i] || normalized[i].is_none() {
+            visited[i] = true;
             continue;
         }
         visited[i] = true;
-        let neighbors = region_query(&items, i, epsilon);
+        let neighbors = region_query(&normalized, i, epsilon);
         if neighbors.len() < min_pts {
             labels[i] = -1;
             continue;
@@ -80,7 +94,7 @@ pub fn cluster_face_embeddings(
             cursor += 1;
             if !visited[candidate] {
                 visited[candidate] = true;
-                let sub_neighbors = region_query(&items, candidate, epsilon);
+                let sub_neighbors = region_query(&normalized, candidate, epsilon);
                 if sub_neighbors.len() >= min_pts {
                     for nb in sub_neighbors {
                         if !in_queue[nb] {

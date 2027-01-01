@@ -8,8 +8,8 @@ pub fn dhash_hamming_distance(a: u64, b: u64) -> u32 {
 /// Computes a 64-bit difference hash (dHash) from a 9x8 grayscale sample slice (72 bytes).
 #[uniffi::export]
 pub fn compute_dhash_9x8(gray_9x8: Vec<u8>) -> u64 {
-    if gray_9x8.len() < 72 {
-        return 0;
+    if gray_9x8.len() != 72 {
+        return u64::MAX;
     }
     let mut hash = 0u64;
     let mut bit = 0u32;

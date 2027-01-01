@@ -22,6 +22,8 @@ import io.github.krrish1411.aerogallery.data.MediaItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -69,7 +71,10 @@ class LocalThumbFetcher(
 
         // L2 Disk Fast Path (< 1 ms)
         if (cacheFile.exists() && cacheFile.length() > 0L) {
-            cacheFile.setLastModified(System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            if (now - cacheFile.lastModified() > 86_400_000L) {
+                cacheFile.setLastModified(now)
+            }
             return SourceFetchResult(
                 source = ImageSource(cacheFile.toOkioPath(), FileSystem.SYSTEM),
                 mimeType = "image/webp",
@@ -86,14 +91,8 @@ class LocalThumbFetcher(
         if (square != null) {
             val copyForDisk = runCatching { square.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
             if (copyForDisk != null) {
-                asyncDiskScope.launch {
-                    try {
-                        val wroteBytes = writeAtomicWebp(copyForDisk, cacheFile, WEBP_QUALITY)
-                        if (wroteBytes > 0L) cacheManager.onThumbWritten(wroteBytes)
-                    } finally {
-                        if (!copyForDisk.isRecycled) copyForDisk.recycle()
-                    }
-                }
+                ensureDiskWriters(cacheManager)
+                diskWriteChannel.trySend(cacheFile to copyForDisk)
             }
             return ImageFetchResult(
                 image = square.asImage(),
@@ -103,14 +102,19 @@ class LocalThumbFetcher(
         }
 
         // Fallback (e.g. JXL or exotic format): hand raw stream to Coil decoders
+        val mime = context.contentResolver.getType(data.uri)
         val stream = runCatching { context.contentResolver.openInputStream(data.uri) }.getOrNull()
             ?: return null
-        val mime = context.contentResolver.getType(data.uri)
-        return SourceFetchResult(
-            source = ImageSource(stream.source().buffer(), FileSystem.SYSTEM),
-            mimeType = mime,
-            dataSource = DataSource.DISK,
-        )
+        return try {
+            SourceFetchResult(
+                source = ImageSource(stream.source().buffer(), FileSystem.SYSTEM),
+                mimeType = mime,
+                dataSource = DataSource.DISK,
+            )
+        } catch (e: Exception) {
+            runCatching { stream.close() }
+            throw e
+        }
     }
 
     class Factory(
@@ -131,6 +135,28 @@ class LocalThumbFetcher(
         private const val WEBP_QUALITY = 74
         private val decodeSemaphore = Semaphore(4)
         private val asyncDiskScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
+        private val diskWritersStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val diskWriteChannel = Channel<Pair<File, Bitmap>>(
+            capacity = 8,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+            onUndeliveredElement = { (_, bmp) -> if (!bmp.isRecycled) bmp.recycle() },
+        )
+
+        private fun ensureDiskWriters(cacheManager: HardCacheManager) {
+            if (!diskWritersStarted.compareAndSet(false, true)) return
+            repeat(2) {
+                asyncDiskScope.launch {
+                    for ((file, bmp) in diskWriteChannel) {
+                        try {
+                            val wroteBytes = writeAtomicWebp(bmp, file, WEBP_QUALITY)
+                            if (wroteBytes > 0L) cacheManager.onThumbWritten(wroteBytes)
+                        } finally {
+                            if (!bmp.isRecycled) bmp.recycle()
+                        }
+                    }
+                }
+            }
+        }
 
         fun cacheFileFor(
             cacheManager: HardCacheManager,

@@ -17,8 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import io.github.krrish1411.aerogallery.ui.theme.Aero
 import io.github.krrish1411.aerogallery.ui.theme.AeroTokens
@@ -62,7 +62,7 @@ fun PhotosShimmerGrid(
             Box(
                 modifier = Modifier
                     .aspectRatio(1f)
-                    .alpha(pulseAlpha)
+                    .graphicsLayer { alpha = pulseAlpha }
                     .clip(RoundedCornerShape(AeroTokens.RadiusGridThumb))
                     .background(colors.bgSurfaceAlt),
             )

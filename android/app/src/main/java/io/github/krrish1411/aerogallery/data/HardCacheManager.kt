@@ -52,7 +52,7 @@ class HardCacheManager(
     fun onThumbWritten(deltaBytes: Long) {
         if (deltaBytes <= 0L) return
         val newTotal = _usageBytes.updateAndGet { it + deltaBytes }
-        val capBytes = getFastCacheCapMb().toLong() * 1024L * 1024L
+        val capBytes = (getFastCacheCapMb().toLong() * 1024L * 1024L * 3L) / 4L
         if (newTotal > (capBytes * 95L) / 100L && evicting.compareAndSet(false, true)) {
             ioScope.launch {
                 try {
@@ -94,20 +94,31 @@ class HardCacheManager(
 
     suspend fun refreshUsage() = withContext(Dispatchers.IO) {
         val total = computeDirectorySize(thumbCacheDir) +
-            computeDirectorySize(crispCacheDir) +
-            computeDirectorySize(shareTmpDir)
+            computeDirectorySize(crispCacheDir)
         _usageBytes.value = total
     }
 
     suspend fun enforceCap() = withContext(Dispatchers.IO) {
         val capMb = preferences.settings.first().cacheCapMb.coerceIn(25, MAX_CACHE_CAP_MB)
         syncFastCacheCapMb(capMb)
-        val capBytes = capMb.toLong() * 1024L * 1024L
+        val capBytes = (capMb.toLong() * 1024L * 1024L * 3L) / 4L
         trimCrispLruIfNeeded(minOf(55L * 1024L * 1024L, capBytes / 3L))
         val highWaterMark = (capBytes * 95L) / 100L
         if (computeDirectorySize(thumbCacheDir) + computeDirectorySize(crispCacheDir) > highWaterMark) {
             evictOldestToTarget((capBytes * 80L) / 100L)
         } else {
+            refreshUsage()
+        }
+    }
+
+    fun evictThumb(appContext: Context, mediaId: Long, dateModifiedSec: Long) {
+        ioScope.launch {
+            thumbCacheDir.listFiles { f -> f.isFile && f.name.startsWith("t_${mediaId}_") }
+                ?.forEach { it.delete() }
+            runCatching {
+                val mem = coil3.SingletonImageLoader.get(appContext).memoryCache
+                mem?.remove(coil3.memory.MemoryCache.Key("lt_${mediaId}_${dateModifiedSec}_c320"))
+            }
             refreshUsage()
         }
     }

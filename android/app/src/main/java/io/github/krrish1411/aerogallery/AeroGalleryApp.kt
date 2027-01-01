@@ -61,7 +61,7 @@ class AeroGalleryApp : Application(), SingletonImageLoader.Factory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(File(cacheDir, "coil_disk").apply { mkdirs() }.toOkioPath())
-                    .maxSizeBytes(capMb.toLong() * 1024L * 1024L)
+                    .maxSizeBytes((capMb.toLong() * 1024L * 1024L) / 4L)
                     .build()
             }
             .build()

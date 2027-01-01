@@ -8,9 +8,11 @@ import android.os.Environment
 import android.provider.MediaStore
 import io.github.krrish1411.aerogallery.platform.ScopedMediaWriter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import java.io.File
 
 /**
@@ -92,7 +94,9 @@ class MediaRepository(
                         val durIdx = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
                         val typeIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
 
+                        var rowTick = 0
                         while (cursor.moveToNext()) {
+                            if ((rowTick++ and 63) == 0) coroutineContext.ensureActive()
                             val path = cursor.getString(dataIdx).orEmpty()
                             // Security invariant: always skip Vault directory
                             if (path.contains("/.avlt/")) continue

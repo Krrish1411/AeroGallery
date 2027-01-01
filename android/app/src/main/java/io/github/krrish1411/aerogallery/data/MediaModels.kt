@@ -38,11 +38,10 @@ data class MediaItem(
         get() = bucketName.equals("Camera", ignoreCase = true) ||
             path.contains("/DCIM/Camera", ignoreCase = true)
 
-    val epochDay: Long
-        get() = Instant.ofEpochSecond(dateTakenSec.coerceAtLeast(0L))
-            .atZone(ZoneId.systemDefault())
-            .toLocalDate()
-            .toEpochDay()
+    val epochDay: Long = Instant.ofEpochSecond(dateTakenSec.coerceAtLeast(0L))
+        .atZone(ZoneId.systemDefault())
+        .toLocalDate()
+        .toEpochDay()
 
     val monthYearKey: String
         get() = monthFormatter.format(Instant.ofEpochSecond(dateTakenSec.coerceAtLeast(0L)))

@@ -141,6 +141,7 @@ fun buildTimelineSnapshot(
 
     var mediaIdx = 0
     for ((epochDay, dayItems) in groupedByDay) {
+        val orderedDayItems = if (sortOrder == MediaSortOrder.OLDEST) dayItems.asReversed() else dayItems
         val date = LocalDate.ofEpochDay(epochDay)
         val (title, subtitle) = when (date) {
             today -> "Today" to dayShortFormatter.format(date)
@@ -162,7 +163,7 @@ fun buildTimelineSnapshot(
                 dayKey = epochDay,
                 title = title,
                 subtitle = subtitle,
-                itemIds = dayItems.map { it.id },
+                itemIds = orderedDayItems.map { it.id },
             ),
         )
         anchors.add(
@@ -173,7 +174,7 @@ fun buildTimelineSnapshot(
             ),
         )
 
-        for (item in dayItems) {
+        for (item in orderedDayItems) {
             mediaIndexToEntry[mediaIdx] = entries.size
             entries.add(TimelineEntry.MediaTile(item = item, mediaIndex = mediaIdx))
             orderedMedia.add(item)

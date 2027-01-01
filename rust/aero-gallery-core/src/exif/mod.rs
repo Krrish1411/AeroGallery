@@ -98,55 +98,81 @@ pub fn strip_jpeg_metadata(bytes: Vec<u8>) -> Result<Vec<u8>, ExifError> {
     }
 
     let orientation = read_exif_orientation(&bytes).unwrap_or(1);
+    let mut orientation_pending = (2..=8).contains(&orientation);
 
     let mut out = Vec::with_capacity(bytes.len());
     out.extend_from_slice(&[0xFF, 0xD8]);
 
-    // Inject minimal 1-tag EXIF APP1 block containing ONLY Orientation (if rotated/flipped).
-    if (2..=8).contains(&orientation) {
-        out.extend_from_slice(&build_minimal_orientation_app1(orientation));
-    }
-
     let mut pos = 2;
     while pos + 1 < bytes.len() {
         if bytes[pos] != 0xFF {
+            if orientation_pending {
+                out.extend_from_slice(&build_minimal_orientation_app1(orientation));
+                orientation_pending = false;
+            }
             out.extend_from_slice(&bytes[pos..]);
             break;
         }
-        let marker = bytes[pos + 1];
+        while pos < bytes.len() && bytes[pos] == 0xFF {
+            pos += 1;
+        }
+        if pos >= bytes.len() {
+            break;
+        }
+        let marker = bytes[pos];
+        let seg_start = pos - 1;
         // Start of Scan / EOI: copy up to the first EOI marker (0xFF 0xD9) to drop trailing motion-photo data.
         if marker == 0xDA {
-            let scan_end = find_jpeg_eoi(&bytes, pos + 2).unwrap_or(bytes.len());
-            out.extend_from_slice(&bytes[pos..scan_end]);
+            if orientation_pending {
+                out.extend_from_slice(&build_minimal_orientation_app1(orientation));
+                orientation_pending = false;
+            }
+            let scan_end = find_jpeg_eoi(&bytes, pos + 1).unwrap_or(bytes.len());
+            out.extend_from_slice(&bytes[seg_start..scan_end]);
             break;
         }
         if marker == 0xD9 {
+            if orientation_pending {
+                out.extend_from_slice(&build_minimal_orientation_app1(orientation));
+            }
             out.extend_from_slice(&[0xFF, 0xD9]);
             break;
         }
         if marker == 0x00 || (0xD0..=0xD7).contains(&marker) || marker == 0x01 {
-            out.extend_from_slice(&bytes[pos..pos + 2]);
-            pos += 2;
+            out.extend_from_slice(&bytes[seg_start..pos + 1]);
+            pos += 1;
             continue;
         }
-        if pos + 3 >= bytes.len() {
+        if pos + 2 >= bytes.len() {
             return Err(ExifError::InvalidImage);
         }
-        let seg_len = u16::from_be_bytes([bytes[pos + 2], bytes[pos + 3]]) as usize;
-        if seg_len < 2 || pos + 2 + seg_len > bytes.len() {
+        let seg_len = u16::from_be_bytes([bytes[pos + 1], bytes[pos + 2]]) as usize;
+        if seg_len < 2 || pos + 1 + seg_len > bytes.len() {
             return Err(ExifError::InvalidImage);
         }
 
-        // Drop APP1 (EXIF/XMP), APP12 (Ducky/picture info), APP13 (IPTC), APP14 (Adobe), and COM segments.
-        // For APP2 (0xE2), keep ONLY ICC color profiles (`ICC_PROFILE\0`); drop MPF thumbnails/secondary images.
+        // Drop APP1 (EXIF/XMP), APP12 (Ducky/picture info), APP13 (IPTC), and COM segments.
+        // Preserve APP0 (JFIF), APP14 (Adobe CMYK/YCCK color transform), and ICC APP2 profiles.
         let is_metadata_segment =
-            marker == 0xE1 || marker == 0xEC || marker == 0xED || marker == 0xEE || marker == 0xFE;
+            marker == 0xE1 || marker == 0xEC || marker == 0xED || marker == 0xFE;
         let is_non_icc_app2 =
-            marker == 0xE2 && !bytes[pos + 4..pos + 2 + seg_len].starts_with(b"ICC_PROFILE\0");
-        if !is_metadata_segment && !is_non_icc_app2 {
-            out.extend_from_slice(&bytes[pos..pos + 2 + seg_len]);
+            marker == 0xE2 && !bytes[pos + 3..pos + 1 + seg_len].starts_with(b"ICC_PROFILE\0");
+        if marker == 0xE0 {
+            out.extend_from_slice(&bytes[seg_start..pos + 1 + seg_len]);
+            if orientation_pending {
+                out.extend_from_slice(&build_minimal_orientation_app1(orientation));
+                orientation_pending = false;
+            }
+        } else {
+            if orientation_pending && !is_metadata_segment {
+                out.extend_from_slice(&build_minimal_orientation_app1(orientation));
+                orientation_pending = false;
+            }
+            if !is_metadata_segment && !is_non_icc_app2 {
+                out.extend_from_slice(&bytes[seg_start..pos + 1 + seg_len]);
+            }
         }
-        pos += 2 + seg_len;
+        pos += 1 + seg_len;
     }
 
     Ok(out)

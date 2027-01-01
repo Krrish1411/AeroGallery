@@ -23,15 +23,16 @@ fun rememberThumbRequest(
     uri: Uri,
     cacheId: String,
     sizePx: Int = 360,
+    dateModifiedSec: Long = 0L,
 ): ImageRequest {
     val context = LocalContext.current
-    return remember(uri, cacheId, sizePx) {
+    return remember(uri, cacheId, sizePx, dateModifiedSec) {
         ImageRequest.Builder(context)
             .data(uri)
             .size(sizePx)
             .precision(Precision.INEXACT)
-            .memoryCacheKey("thumb_${cacheId}_$sizePx")
-            .diskCacheKey("thumb_${cacheId}_$sizePx")
+            .memoryCacheKey("thumb_${cacheId}_${dateModifiedSec}_$sizePx")
+            .diskCacheKey("thumb_${cacheId}_${dateModifiedSec}_$sizePx")
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .crossfade(false)

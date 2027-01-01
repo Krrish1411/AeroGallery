@@ -14,12 +14,20 @@ import android.provider.MediaStore
 class MediaStoreObserver(
     private val context: Context,
     private val debounceMs: Long = 350L,
+    private val maxWaitMs: Long = 1_500L,
     private val onChanged: () -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var registered = false
+    private var firstPendingTickMs = 0L
+    @Volatile var pausedForBatch: Boolean = false
+    @Volatile private var hasPendingChange: Boolean = false
 
-    private val notifyRunnable = Runnable { onChanged() }
+    private val notifyRunnable = Runnable {
+        firstPendingTickMs = 0L
+        hasPendingChange = false
+        onChanged()
+    }
 
     private val observer = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
@@ -32,8 +40,26 @@ class MediaStoreObserver(
     }
 
     private fun scheduleRefresh() {
+        if (pausedForBatch) {
+            hasPendingChange = true
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (firstPendingTickMs == 0L) firstPendingTickMs = now
+        val elapsed = now - firstPendingTickMs
+        val delay = if (elapsed >= maxWaitMs) 0L else minOf(debounceMs, maxWaitMs - elapsed)
         mainHandler.removeCallbacks(notifyRunnable)
-        mainHandler.postDelayed(notifyRunnable, debounceMs)
+        mainHandler.postDelayed(notifyRunnable, delay)
+    }
+
+    fun resumeAndFlush() {
+        pausedForBatch = false
+        if (hasPendingChange) {
+            hasPendingChange = false
+            firstPendingTickMs = 0L
+            mainHandler.removeCallbacks(notifyRunnable)
+            mainHandler.post(notifyRunnable)
+        }
     }
 
     fun register() {
