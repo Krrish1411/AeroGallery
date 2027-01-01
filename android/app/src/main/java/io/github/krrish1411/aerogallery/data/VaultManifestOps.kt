@@ -94,7 +94,11 @@ internal object VaultManifestOps {
             // Auto-repair corrupt primary without overwriting the good backup file.
             runCatching {
                 val repairTmp = File(vaultRoot, "${primary.name}.repair.tmp")
-                repairTmp.writeText(backup.readText())
+                java.io.FileOutputStream(repairTmp).use { out ->
+                    out.write(backup.readBytes())
+                    out.flush()
+                    out.fd.sync()
+                }
                 if (!repairTmp.renameTo(primary)) {
                     repairTmp.copyTo(primary, overwrite = true)
                     repairTmp.delete()

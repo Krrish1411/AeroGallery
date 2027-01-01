@@ -1,8 +1,11 @@
 package io.github.krrish1411.aerogallery.platform
 
+import android.os.SystemClock
+
 /**
  * Prevents premature Vault auto-lock when opening the Android system file picker
- * (capped to a 3-minute grace period) while enforcing background lock timing on pauses.
+ * (capped to a 3-minute grace period) while enforcing background lock timing on pauses
+ * using a monotonic clock (`elapsedRealtime`) resistant to wall-clock rollback.
  */
 object VaultLockGuard {
 
@@ -19,7 +22,7 @@ object VaultLockGuard {
 
     fun markFilePickerOpened() {
         filePickerOpen = true
-        pickerOpenedAtMs = System.currentTimeMillis()
+        pickerOpenedAtMs = SystemClock.elapsedRealtime()
     }
 
     fun markFilePickerClosed() {
@@ -29,13 +32,13 @@ object VaultLockGuard {
 
     fun isFilePickerOpen(): Boolean {
         if (!filePickerOpen) return false
-        val elapsed = System.currentTimeMillis() - pickerOpenedAtMs
+        val elapsed = SystemClock.elapsedRealtime() - pickerOpenedAtMs
         return elapsed < MAX_PICKER_GRACE_MS
     }
 
     fun recordBackgroundPause() {
         if (!isFilePickerOpen()) {
-            pausedAtMs = System.currentTimeMillis()
+            pausedAtMs = SystemClock.elapsedRealtime()
         }
     }
 
@@ -47,7 +50,7 @@ object VaultLockGuard {
             return true
         }
         if (pausedAtMs == 0L) return false
-        val elapsed = System.currentTimeMillis() - pausedAtMs
+        val elapsed = SystemClock.elapsedRealtime() - pausedAtMs
         pausedAtMs = 0L
         return elapsed >= graceMs
     }

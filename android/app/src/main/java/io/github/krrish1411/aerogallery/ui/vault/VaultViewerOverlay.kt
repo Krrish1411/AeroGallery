@@ -87,7 +87,12 @@ fun VaultViewerOverlay(
             if (entry.sizeBytes > 32L * 1024L * 1024L) {
                 previewLoadFailed = true
             } else {
-                val decoded = vaultRepository.decryptThumbnailToRam(entry, masterKey, maxDim = 1600)
+                val k = masterKey.copyOf()
+                val decoded = try {
+                    vaultRepository.decryptThumbnailToRam(entry, k, maxDim = 1600)
+                } finally {
+                    k.fill(0)
+                }
                 preview = decoded
                 if (decoded == null) previewLoadFailed = true
             }

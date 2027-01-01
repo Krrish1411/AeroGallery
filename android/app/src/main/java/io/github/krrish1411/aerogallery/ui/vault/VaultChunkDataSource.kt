@@ -20,9 +20,11 @@ import java.io.IOException
 class VaultChunkDataSource(
     private val encDirPath: String,
     private val entry: VaultEntry,
-    private val masterKey: ByteArray,
+    masterKey: ByteArray,
     private val chunkSize: Int = 256 * 1024,
 ) : BaseDataSource(/* isNetwork = */ false) {
+
+    private val localKey: ByteArray = masterKey.copyOf()
 
     private val baseNonce: ByteArray = Base64.decode(entry.nonceB64, Base64.NO_WRAP)
     private var activeUri: Uri? = null
@@ -73,6 +75,7 @@ class VaultChunkDataSource(
 
     override fun close() {
         clearCachedChunk()
+        localKey.fill(0)
         activeUri = null
         if (opened) {
             opened = false
@@ -89,7 +92,7 @@ class VaultChunkDataSource(
         return try {
             val decrypted = VaultCryptoBridge.decryptChunkAt(
                 dirPath = encDirPath,
-                masterKey = masterKey,
+                masterKey = localKey,
                 baseNonce = baseNonce,
                 fileUuid = entry.uuid,
                 chunkIndex = chunkIndex,

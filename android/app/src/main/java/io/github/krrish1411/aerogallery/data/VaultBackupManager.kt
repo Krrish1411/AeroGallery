@@ -37,7 +37,7 @@ object VaultBackupManager {
                         vaultRoot.walkTopDown()
                             .filter { it.isFile }
                             .forEach { file ->
-                                if (file.name.endsWith(".tmp") || file.name == "bio.wrap") return@forEach
+                                if (file.name.endsWith(".tmp") || file.name == "bio.wrap" || file.name == "bio.wrap.bak") return@forEach
                                 val rel = file.canonicalPath.removePrefix(rootPath).trimStart(File.separatorChar)
                                 if (rel.isNotEmpty()) {
                                     zip.putNextEntry(ZipEntry(rel.replace(File.separatorChar, '/')))
@@ -59,8 +59,10 @@ object VaultBackupManager {
         val vaultRoot = File(context.filesDir, ".avlt")
         val stagingDir = File(context.filesDir, ".avlt.staging_${System.currentTimeMillis()}").apply { mkdirs() }
         val prevDir = File(context.filesDir, ".avlt.prev")
-        val maxAllowedBytes = (context.filesDir.usableSpace - 128L * 1024L * 1024L)
-            .coerceAtLeast(256L * 1024L * 1024L)
+        val maxAllowedBytes = context.filesDir.usableSpace - 128L * 1024L * 1024L
+        if (maxAllowedBytes <= 0L) {
+            return@withContext VaultRestoreResult.Error("Not enough free storage to restore backup")
+        }
         try {
             val stagingCanonical = stagingDir.canonicalPath
             var entryCount = 0
@@ -76,7 +78,7 @@ object VaultBackupManager {
                             if (entryCount > MAX_ENTRIES) {
                                 return@withContext VaultRestoreResult.Error("Backup contains too many files")
                             }
-                            if (entry.name.endsWith(".tmp") || entry.name == "bio.wrap") {
+                            if (entry.name.endsWith(".tmp") || entry.name == "bio.wrap" || entry.name == "bio.wrap.bak") {
                                 zip.closeEntry()
                                 entry = zip.nextEntry
                                 continue
@@ -124,6 +126,7 @@ object VaultBackupManager {
                 }
                 prevDir.deleteRecursively()
                 File(vaultRoot, "bio.wrap").delete()
+                File(vaultRoot, "bio.wrap.bak").delete()
                 true
             }
             if (swapped) VaultRestoreResult.Ok else VaultRestoreResult.Error("Failed to replace vault directory")
@@ -149,12 +152,15 @@ object VaultBackupManager {
     private fun isValidStagedVault(stagingDir: File): Boolean {
         val hdrFile = File(stagingDir, "vault.hdr")
         val manifest0 = File(stagingDir, "manifest_0.avlt")
-        if (!hdrFile.exists() || !manifest0.exists()) return false
+        val manifest1 = File(stagingDir, "manifest_1.avlt")
+        if (!hdrFile.exists() || !manifest0.exists() || !manifest1.exists()) return false
         return runCatching {
             val hdr = JSONObject(hdrFile.readText())
             val m0 = JSONObject(manifest0.readText())
-            val manifestValid = m0.optString("nonce").isNotBlank() && m0.optString("ct").isNotBlank()
-            hdr.optString("magic") == "AGV2" && (hdr.optJSONArray("slots")?.length() ?: 0) >= 1 && manifestValid
+            val m1 = JSONObject(manifest1.readText())
+            val m0Valid = m0.optString("nonce").isNotBlank() && m0.optString("ct").isNotBlank()
+            val m1Valid = m1.optString("nonce").isNotBlank() && m1.optString("ct").isNotBlank()
+            hdr.optString("magic") == "AGV2" && (hdr.optJSONArray("slots")?.length() ?: 0) >= 3 && m0Valid && m1Valid
         }.getOrDefault(false)
     }
 }
